@@ -1,0 +1,12 @@
+{
+  "domain": "teilauto_bookings",
+  "name": "teilAuto Buchungen",
+  "codeowners": [],
+  "config_flow": true,
+  "documentation": "https://github.com/shizzlemo/ha-teilauto-buchungen",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/shizzlemo/ha-teilauto-buchungen/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

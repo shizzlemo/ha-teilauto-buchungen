@@ -1,0 +1,72 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "teilAuto bookings",
+        "description": "Access to the mailbox that receives the confirmation mails from info@teilauto.net. A separate mailbox that only receives these mails is recommended. Gmail requires an app password.",
+        "data": {
+          "host": "IMAP server",
+          "port": "Port",
+          "username": "Username",
+          "password": "Password / app password",
+          "folder": "Folder"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Renew sign-in",
+        "data": {
+          "password": "Password / app password"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not connect to the mail server.",
+      "invalid_auth": "Sign-in failed. Check username and (app) password."
+    },
+    "abort": {
+      "already_configured": "This mailbox is already configured.",
+      "reauth_successful": "Sign-in renewed."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Options",
+        "data": {
+          "scan_interval": "Polling interval",
+          "history_days": "Consider mails of the last … days",
+          "strict_auth": "Only mails with passed DKIM check (recommended)",
+          "photos": "Load vehicle photo from Wikipedia",
+          "geocode": "Convert station address to coordinates via OpenStreetMap (Nominatim)",
+          "stations": "Custom coordinates",
+          "photo_overrides": "Custom vehicle photos"
+        },
+        "data_description": {
+          "stations": "One line per station: part of the address = latitude, longitude. Example: Senffstr. 23 = 51.5008, 11.9890",
+          "photo_overrides": "One line per model: part of the model name = image URL (https://… or /local/…). Example: Megane = /local/teilauto/megane.jpg",
+          "strict_auth": "May fail when mails are forwarded by some providers; disable it then."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "next_booking": {
+        "name": "Next booking"
+      },
+      "upcoming_count": {
+        "name": "Upcoming bookings"
+      }
+    },
+    "image": {
+      "next_booking_photo": {
+        "name": "Next booking photo"
+      }
+    },
+    "device_tracker": {
+      "station": {
+        "name": "Next booking station"
+      }
+    }
+  }
+}

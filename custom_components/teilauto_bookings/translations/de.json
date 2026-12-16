@@ -1,0 +1,72 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "teilAuto Buchungen",
+        "description": "Zugang zum Postfach, in dem die Bestätigungsmails von info@teilauto.net eingehen. Empfohlen: ein separates Postfach, in das nur diese Mails weitergeleitet werden. Bei Gmail wird ein App-Passwort benötigt.",
+        "data": {
+          "host": "IMAP-Server",
+          "port": "Port",
+          "username": "Benutzername",
+          "password": "Passwort / App-Passwort",
+          "folder": "Ordner"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Anmeldung erneuern",
+        "data": {
+          "password": "Passwort / App-Passwort"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Verbindung zum Mailserver fehlgeschlagen.",
+      "invalid_auth": "Anmeldung fehlgeschlagen. Benutzername oder (App-)Passwort prüfen."
+    },
+    "abort": {
+      "already_configured": "Dieses Postfach ist bereits eingerichtet.",
+      "reauth_successful": "Anmeldung erneuert."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Optionen",
+        "data": {
+          "scan_interval": "Abrufintervall",
+          "history_days": "Mails der letzten … Tage berücksichtigen",
+          "strict_auth": "Nur Mails mit bestandener DKIM-Prüfung (empfohlen)",
+          "photos": "Fahrzeugfoto aus Wikipedia laden",
+          "geocode": "Stationsadresse über OpenStreetMap (Nominatim) in Koordinaten umwandeln",
+          "stations": "Eigene Koordinaten",
+          "photo_overrides": "Eigene Fahrzeugfotos"
+        },
+        "data_description": {
+          "stations": "Eine Zeile pro Station: Teil der Adresse = Breitengrad, Längengrad. Beispiel: Senffstr. 23 = 51.5008, 11.9890",
+          "photo_overrides": "Eine Zeile pro Modell: Teil des Modellnamens = Bild-URL (https://… oder /local/…). Beispiel: Megane = /local/teilauto/megane.jpg",
+          "strict_auth": "Bei Weiterleitung über bestimmte Anbieter kann die Prüfung fehlschlagen; dann hier abschalten."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "next_booking": {
+        "name": "Nächste Buchung"
+      },
+      "upcoming_count": {
+        "name": "Anstehende Buchungen"
+      }
+    },
+    "image": {
+      "next_booking_photo": {
+        "name": "Foto nächste Buchung"
+      }
+    },
+    "device_tracker": {
+      "station": {
+        "name": "Station nächste Buchung"
+      }
+    }
+  }
+}
