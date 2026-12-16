@@ -39,12 +39,21 @@
           "photos": "Fahrzeugfoto aus Wikipedia laden",
           "geocode": "Stationsadresse über OpenStreetMap (Nominatim) in Koordinaten umwandeln",
           "stations": "Eigene Koordinaten",
-          "photo_overrides": "Eigene Fahrzeugfotos"
+          "photo_overrides": "Eigene Fahrzeugfotos",
+          "calendars": "Kalender für den Abgleich",
+          "lookahead_days": "Termine der nächsten … Tage prüfen",
+          "buffer_hours": "Puffer um den Termin (Hin- und Rückfahrt)",
+          "notify_services": "Benachrichtigungsdienste",
+          "home_city": "Heimatstadt (optional)"
         },
         "data_description": {
           "stations": "Eine Zeile pro Station: Teil der Adresse = Breitengrad, Längengrad. Beispiel: Senffstr. 23 = 51.5008, 11.9890",
           "photo_overrides": "Eine Zeile pro Modell: Teil des Modellnamens = Bild-URL (https://… oder /local/…). Beispiel: Megane = /local/teilauto/megane.jpg",
-          "strict_auth": "Bei Weiterleitung über bestimmte Anbieter kann die Prüfung fehlschlagen; dann hier abschalten."
+          "strict_auth": "Bei Weiterleitung über bestimmte Anbieter kann die Prüfung fehlschlagen; dann hier abschalten.",
+          "calendars": "Termine mit Ort in einer anderen Stadt als deiner Heimatstadt, zu denen keine teilAuto-Buchung existiert, lösen eine Benachrichtigung aus. Leer lassen = Abgleich aus. Die Orte der Termine werden zur Auflösung an OpenStreetMap (Nominatim) gesendet.",
+          "buffer_hours": "Eine Buchung zählt, wenn sie den Termin samt diesem Puffer davor und danach berührt.",
+          "notify_services": "Zusätzlich zur Meldung in Home Assistant. Kommagetrennt, z. B. notify.mobile_app_pixel_9",
+          "home_city": "Nur nötig, wenn die automatische Ermittlung aus dem Home-Assistant-Standort falsch ist oder du keine Koordinaten senden möchtest."
         }
       }
     }
@@ -56,6 +65,9 @@
       },
       "upcoming_count": {
         "name": "Anstehende Buchungen"
+      },
+      "missing_count": {
+        "name": "Termine ohne Buchung"
       }
     },
     "image": {
@@ -67,6 +79,12 @@
       "station": {
         "name": "Station nächste Buchung"
       }
+    }
+  },
+  "services": {
+    "clear_cache": {
+      "name": "Zwischenspeicher leeren",
+      "description": "Löscht gemerkte Fahrzeugfotos, Stationskoordinaten und Ortssuchen und lädt alles neu."
     }
   }
 }

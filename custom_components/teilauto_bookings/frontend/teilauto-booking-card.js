@@ -7,14 +7,16 @@
  *   map_zoom: 15
  *   show_upcoming: true                       # weitere Buchungen auflisten
  *   hide_when_empty: false                    # Karte ausblenden, wenn nichts ansteht
+ *   maps_button: true                         # Button „Route“ (öffnet Karten-App)
+ *   maps_provider: google                     # google | apple | osm
  *   tracker: device_tracker.…                 # optional, sonst automatisch gefunden
  */
-const CARD_VERSION = "0.2.1";
-const DEFAULTS = { show_map: true, map_zoom: 15, show_upcoming: true, hide_when_empty: false };
+const CARD_VERSION = "0.3.1";
+const DEFAULTS = { show_map: true, map_zoom: 15, show_upcoming: true, hide_when_empty: false, maps_button: true, maps_provider: "google" };
 
 const STRINGS = {
-  de: { today: "Heute", tomorrow: "Morgen", active: "Läuft jetzt", none: "Keine anstehende Buchung.", more: "Weitere Buchungen", missing: "Entität nicht gefunden: " },
-  en: { today: "Today", tomorrow: "Tomorrow", active: "Active now", none: "No upcoming booking.", more: "Further bookings", missing: "Entity not found: " },
+  de: { today: "Heute", tomorrow: "Morgen", active: "Läuft jetzt", none: "Keine anstehende Buchung.", more: "Weitere Buchungen", missing: "Entität nicht gefunden: ", route: { google: "Route in Google Maps", apple: "Route in Apple Karten", osm: "Route in OpenStreetMap" } },
+  en: { today: "Today", tomorrow: "Tomorrow", active: "Active now", none: "No upcoming booking.", more: "Further bookings", missing: "Entity not found: ", route: { google: "Directions in Google Maps", apple: "Directions in Apple Maps", osm: "Directions in OpenStreetMap" } },
 };
 
 function h(tag, props = {}, ...children) {
@@ -42,6 +44,10 @@ const CSS = `
   .where, .remark { margin-top: 2px; color: var(--secondary-text-color); font-size: 0.9em; }
   .chip { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 10px; font-size: 0.75em;
           background: var(--primary-color); color: var(--text-primary-color, #fff); vertical-align: middle; }
+  .actions { padding: 0 16px 14px; }
+  .route { display: inline-block; padding: 7px 14px; border-radius: 18px; text-decoration: none; font-size: 0.9em;
+           background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .placeholder { display: flex; align-items: center; justify-content: center; height: 110px; color: var(--secondary-text-color); --mdc-icon-size: 56px; }
   .map { min-height: 0; }
   .upcoming { padding: 8px 16px 14px; border-top: 1px solid var(--divider-color); }
   .upcoming .title { font-size: 0.8em; color: var(--secondary-text-color); margin-bottom: 4px; }
@@ -133,6 +139,18 @@ class TeilautoBookingCard extends HTMLElement {
     return `${this._dayLabel(start, now, T)}, ${this._time(start)} – ${this._dayLabel(end, now, T)}, ${this._time(end)}`;
   }
 
+  _routeUrl(a) {
+    const hasPos = a.latitude != null && a.longitude != null;
+    const provider = this._config.maps_provider;
+    if (provider === "osm") {
+      return hasPos ? `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=%3B${a.latitude}%2C${a.longitude}` : null;
+    }
+    const dest = hasPos ? `${a.latitude},${a.longitude}` : a.location ? encodeURIComponent(a.location) : null;
+    if (!dest) return null;
+    if (provider === "apple") return `https://maps.apple.com/?daddr=${dest}&dirflg=d`;
+    return `https://www.google.com/maps/dir/?api=1&destination=${dest}&travelmode=driving`;
+  }
+
   _findTracker() {
     if (this._config.tracker) return this._config.tracker;
     const entities = this._hass.entities || {};
@@ -200,10 +218,13 @@ class TeilautoBookingCard extends HTMLElement {
     const end = a.end ? new Date(a.end) : null;
 
     const photo = safeUrl(a.photo);
+    const placeholder = () => h("div", { class: "photo placeholder" }, h("ha-icon", { icon: "mdi:car" }));
     if (photo) {
-      const img = h("img", { class: "photo", src: photo, alt: a.vehicle || "", loading: "lazy", referrerpolicy: "no-referrer" });
-      img.addEventListener("error", () => img.remove());
+      const img = h("img", { class: "photo", src: photo, alt: a.vehicle || "", referrerpolicy: "no-referrer" });
+      img.addEventListener("error", () => img.replaceWith(placeholder()));
       card.append(img);
+    } else {
+      card.append(placeholder());
     }
 
     const active = end && now >= start && now <= end;
@@ -215,6 +236,14 @@ class TeilautoBookingCard extends HTMLElement {
     body.addEventListener("click", () =>
       this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: this._config.entity }, bubbles: true, composed: true })));
     card.append(body);
+
+    if (this._config.maps_button) {
+      const url = this._routeUrl(a);
+      if (url) {
+        const provider = ["apple", "osm"].includes(this._config.maps_provider) ? this._config.maps_provider : "google";
+        card.append(h("div", { class: "actions" }, h("a", { class: "route", href: url, target: "_blank", rel: "noopener noreferrer", text: T.route[provider] })));
+      }
+    }
 
     if (this._config.show_map && a.latitude != null && a.longitude != null) {
       const tracker = this._findTracker();

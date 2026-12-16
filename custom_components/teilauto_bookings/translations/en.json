@@ -39,12 +39,21 @@
           "photos": "Load vehicle photo from Wikipedia",
           "geocode": "Convert station address to coordinates via OpenStreetMap (Nominatim)",
           "stations": "Custom coordinates",
-          "photo_overrides": "Custom vehicle photos"
+          "photo_overrides": "Custom vehicle photos",
+          "calendars": "Calendars to check",
+          "lookahead_days": "Check appointments of the next … days",
+          "buffer_hours": "Buffer around the appointment (travel)",
+          "notify_services": "Notification services",
+          "home_city": "Home city (optional)"
         },
         "data_description": {
           "stations": "One line per station: part of the address = latitude, longitude. Example: Senffstr. 23 = 51.5008, 11.9890",
           "photo_overrides": "One line per model: part of the model name = image URL (https://… or /local/…). Example: Megane = /local/teilauto/megane.jpg",
-          "strict_auth": "May fail when mails are forwarded by some providers; disable it then."
+          "strict_auth": "May fail when mails are forwarded by some providers; disable it then.",
+          "calendars": "Appointments located outside your home city without a teilAuto booking trigger a notification. Empty = check off. Appointment locations are sent to OpenStreetMap (Nominatim) to resolve them.",
+          "buffer_hours": "A booking counts if it touches the appointment including this buffer before and after.",
+          "notify_services": "In addition to the Home Assistant notification. Comma-separated, e.g. notify.mobile_app_pixel_9",
+          "home_city": "Only needed if the automatic lookup from the Home Assistant location is wrong or you do not want to send coordinates."
         }
       }
     }
@@ -56,6 +65,9 @@
       },
       "upcoming_count": {
         "name": "Upcoming bookings"
+      },
+      "missing_count": {
+        "name": "Appointments without booking"
       }
     },
     "image": {
@@ -67,6 +79,12 @@
       "station": {
         "name": "Next booking station"
       }
+    }
+  },
+  "services": {
+    "clear_cache": {
+      "name": "Clear cache",
+      "description": "Deletes remembered vehicle photos, station coordinates and place lookups and reloads everything."
     }
   }
 }

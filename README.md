@@ -11,7 +11,8 @@ Die Integration liest die Bestätigungsmails von `info@teilauto.net` (Buchung, �
 | `sensor.teilauto_nachste_buchung` | Beginn der nächsten (oder laufenden) Buchung. Attribute: `end`, `vehicle`, `model`, `license_plate`, `location`, `remark`, `photo`, `latitude`, `longitude`, `bookings` (alle kommenden) |
 | `sensor.teilauto_anstehende_buchungen` | Anzahl kommender Buchungen |
 | `image.teilauto_foto_nachste_buchung` | Modellfoto des nächsten Fahrzeugs |
-| `device_tracker.teilauto_station_nachste_buchung` | Position der Station, für die Karten-Karte |
+| `device_tracker.teilauto_station_nachste_buchung` | Position der Station; auf der Karte erscheint das Fahrzeugfoto als Marker |
+| `sensor.teilauto_termine_ohne_buchung` | Anzahl Kalendertermine außerhalb der Heimatstadt ohne Buchung (Attribut `events`) |
 
 Die genauen Entitäts-IDs können bei dir abweichen.
 
@@ -36,13 +37,14 @@ Was die Integration tut und nicht tut:
 - Zugriff **nur lesend** (Ordner schreibgeschützt geöffnet, `BODY.PEEK`): nichts wird als gelesen markiert, verschoben oder gelöscht.
 - Es werden nur Mails von `info@teilauto.net` ausgewertet, und nur mit bestandener DKIM-Prüfung für `teilauto.net` im obersten `Authentication-Results`-Header (abschaltbar in den Optionen, falls deine Weiterleitung die Prüfung verfälscht).
 - Gespeichert werden nur Fahrzeug, Kennzeichen, Standort, Zeitraum und Bemerkung, nicht der Rest der Mail.
+- Der Kalenderabgleich ist nur aktiv, wenn du Kalender auswählst (siehe unten, mit Hinweisen zum Datenschutz).
 - Verbindung zum Mailserver mit geprüftem TLS-Zertifikat.
 - Nach außen gehen nur der Modellname (an Wikipedia) und die Stationsadresse (an OpenStreetMap Nominatim). Beides ist in den Optionen abschaltbar. Es werden nur Bilder von `upload.wikimedia.org` akzeptiert.
 
 ## Optionen
 
 - **Abrufintervall** (Standard 15 min) und **Zeitraum** der berücksichtigten Mails (Standard 90 Tage). Buchungen, die länger im Voraus gemacht wurden, werden beim ersten Einrichten nicht gefunden, dafür den Zeitraum erhöhen.
-- **Fahrzeugfoto** aus Wikipedia (Modellfoto, nicht das konkrete Auto).
+- **Fahrzeugfoto** aus Wikipedia (Modellfoto, nicht das konkrete Auto). Die Bilder werden einmalig heruntergeladen und lokal unter `.storage/teilauto_bookings/photos/` abgelegt. Home Assistant liefert sie unter `/teilauto_bookings_photos/…` aus, deshalb funktionieren Karte und Marker auch unterwegs ohne Zugriff auf Wikimedia. Die Adresse ist öffentlich erreichbar, es handelt sich aber nur um öffentliche Modellfotos.
 - **Koordinaten** per Nominatim. Die Station ist eine feste Position, kein Live-GPS.
 - **Eigene Koordinaten**, eine Zeile pro Station, falls die automatische Suche danebenliegt:
   `Senffstr. 23 = 51.5008, 11.9890`
@@ -60,7 +62,7 @@ type: custom:teilauto-booking-card
 entity: sensor.teilauto_nachste_buchung
 ```
 
-Sie zeigt Fahrzeugfoto, Fahrzeug, Zeitraum („Morgen, 09:00–14:00“, „Läuft jetzt“ während der Buchung), Station, Bemerkung, eine Karte mit dem Standort und bis zu drei weitere Buchungen. Ein Klick auf den Text öffnet den Sensor.
+Sie zeigt Fahrzeugfoto, Fahrzeug, Zeitraum („Morgen, 09:00–14:00“, „Läuft jetzt“ während der Buchung), Station, Bemerkung, eine Karte mit dem Standort und bis zu drei weitere Buchungen. Ein Klick auf den Text öffnet den Sensor. Der Button „Route in Google Maps“ startet die Navigation zur Station; auf dem Smartphone öffnet sich dabei die Maps-App.
 
 | Option | Standard | Bedeutung |
 |---|---|---|
@@ -69,13 +71,42 @@ Sie zeigt Fahrzeugfoto, Fahrzeug, Zeitraum („Morgen, 09:00–14:00“, „Läu
 | `map_zoom` | `15` | Zoomstufe der Karte |
 | `show_upcoming` | `true` | weitere Buchungen auflisten |
 | `hide_when_empty` | `false` | Karte ausblenden, wenn nichts ansteht |
+| `maps_button` | `true` | Button „Route“ anzeigen, öffnet auf dem Smartphone die Karten-App |
+| `maps_provider` | `google` | `google`, `apple` oder `osm` (OpenStreetMap) |
 | `tracker` | automatisch | Device-Tracker der Station, nur nötig, wenn die automatische Suche nichts findet |
 
 Für das Wallpanel kannst du `hide_when_empty: true` setzen oder die Karte in eine *Bedingte Karte* auf `sensor.teilauto_anstehende_buchungen` legen.
 
+## Termine ohne Buchung (Kalenderabgleich)
+
+In den Optionen kannst du einen oder mehrere **Kalender** auswählen. Die Integration prüft dann die Termine der nächsten Tage (Standard 365, einstellbar von 1 bis 365):
+
+1. Hat der Termin einen **Ort** und ist er nicht ganztägig?
+2. Liegt der Ort in einer **anderen Stadt** als deine Heimatstadt (mindestens 3 km entfernt)?
+3. Gibt es **keine teilAuto-Buchung**, die den Termin samt Puffer (Standard 3 h davor und danach) berührt?
+
+Dann bekommst du **einmal pro Termin** eine Meldung: als Benachrichtigung in Home Assistant, optional zusätzlich über Benachrichtigungsdienste (Option „Benachrichtigungsdienste“, kommagetrennt, z. B. `notify.mobile_app_pixel_9`). Kommen mehrere Termine auf einmal hinzu, gibt es eine Sammel-Push statt vieler Einzelmeldungen. Wird danach eine Buchung angelegt, verschwindet die Meldung wieder. Damit weit im Voraus gebuchte Fahrten gefunden werden, wertet die Integration bei aktivem Kalenderabgleich automatisch Mails mindestens so weit zurück aus, wie der Prüfzeitraum reicht. Ganztägige Termine und Termine ohne Ort werden ignoriert.
+
+Für eigene Automationen löst die Integration außerdem das Ereignis `teilauto_bookings_missing_booking` aus (Daten: `summary`, `start`, `end`, `location`, `city`, `calendar`). Die aktuelle Liste steht im Attribut `events` des Sensors „Termine ohne Buchung“.
+
+Die **Heimatstadt** wird aus dem Home-Assistant-Standort ermittelt. Wer das nicht möchte oder wem die Erkennung nicht passt, trägt sie in den Optionen fest ein.
+
+**Datenschutz dazu:** Die Orte deiner Termine werden zur Auflösung an OpenStreetMap Nominatim gesendet, ebenso (einmalig) die Koordinaten deines Home-Assistant-Standorts, solange keine Heimatstadt eingetragen ist. Ohne ausgewählten Kalender passiert nichts davon. Termintitel und Beschreibungen verlassen Home Assistant nicht.
+
 ## Symbol der Integration
 
 Das Symbol und Logo liegen im Ordner `custom_components/teilauto_bookings/brand/` (eigene Gestaltung, nicht das teilAuto-Logo). Aktuelle Home-Assistant-Versionen zeigen sie direkt aus dem Ordner an. Nach dem ersten Einspielen Home Assistant neu starten und den Browser-Cache leeren (Strg+F5).
+
+## Fehlersuche bei Fotos
+
+- Am Sensor „Nächste Buchung“ zeigt das Attribut `photo_status`, was los ist: `ok` (Foto lokal gespeichert), `not_found` (Wikipedia hat kein Bild zum Modell geliefert), `remote_only` (Download fehlgeschlagen, der Browser lädt direkt), `disabled` (Option aus).
+- Im Protokoll steht pro Modell eine Zeile „Fahrzeugfoto für …“, bei Netzwerkproblemen eine Warnung mit HTTP-Status.
+- Der Dienst `teilauto_bookings.clear_cache` (Entwicklerwerkzeuge → Aktionen → „Zwischenspeicher leeren“) löscht gemerkte Fotos und Orte und sucht alles neu.
+- Bei `not_found` kannst du in den Optionen ein eigenes Foto für das Modell hinterlegen (`Megane = /local/teilauto/megane.jpg`).
+
+## Navigation auf dem Smartphone
+
+Der Button „Route“ öffnet einen Link der Form `https://www.google.com/maps/dir/?api=1&destination=<Koordinaten>`. In der Android-Companion-App übergibt Home Assistant solche externen Links an das System, das sie mit der Google-Maps-App öffnet, sofern diese installiert ist. Beim ersten Mal fragt Android eventuell, mit welcher App der Link geöffnet werden soll.
 
 ## Grenzen
 

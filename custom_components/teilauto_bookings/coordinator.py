@@ -1,17 +1,22 @@
-"""Koordinator: holt Mails, spielt Buchungen ab und reichert sie an."""
+"""Koordinator: holt Mails, spielt Buchungen ab, reichert sie an und prüft den Kalender."""
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import imaplib
 import logging
 import time
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any
 
+import voluptuous as vol
+
+from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -19,28 +24,62 @@ from homeassistant.util import dt as dt_util
 
 from .booking_parser import parse_coordinates, parse_email, parse_overrides, replay
 from .const import (
+    CONF_BUFFER_HOURS,
+    CONF_CALENDARS,
     CONF_FOLDER,
     CONF_GEOCODE,
     CONF_HISTORY_DAYS,
+    CONF_HOME_CITY,
+    CONF_LOOKAHEAD_DAYS,
+    CONF_NOTIFY_SERVICES,
     CONF_PHOTO_OVERRIDES,
     CONF_PHOTOS,
     CONF_SCAN_INTERVAL,
     CONF_STATIONS,
     CONF_STRICT_AUTH,
+    DEFAULT_BUFFER_HOURS,
     DEFAULT_HISTORY_DAYS,
+    DEFAULT_LOOKAHEAD_DAYS,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    EVENT_MISSING,
     MAX_ENRICHED_BOOKINGS,
+    MAX_EVENT_GEOCODES_PER_POLL,
+    MIN_OUTSIDE_KM,
     NEGATIVE_CACHE_SECONDS,
     PARSER_VERSION,
+    PHOTO_NEGATIVE_CACHE_SECONDS,
+    PHOTO_URL_BASE,
     STORE_VERSION,
 )
-from .enrich import fetch_coordinates, fetch_photo
+from .enrich import download_image, fetch_coordinates, fetch_photo, geocode_place, reverse_city
 from .imap_client import ImapAuthError, ImapConnectError, fetch_new_messages
+from .planning import covered, is_outside
 
 _LOGGER = logging.getLogger(__name__)
+_EXTENSIONS = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif"}
+_WEEKDAYS = ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
 
 type TeilautoConfigEntry = ConfigEntry[TeilautoCoordinator]
+
+
+def photo_dir(hass: HomeAssistant) -> Path:
+    """Ordner mit den zwischengespeicherten Fahrzeugfotos."""
+    return Path(hass.config.path(".storage", "teilauto_bookings", "photos"))
+
+
+def _to_datetime(value: Any) -> datetime | None:
+    """Wandelt Kalenderwerte um; ganztägige Termine (nur Datum) ergeben None."""
+    if isinstance(value, datetime):
+        result = value
+    elif isinstance(value, str) and "T" in value:
+        try:
+            result = datetime.fromisoformat(value)
+        except ValueError:
+            return None
+    else:
+        return None
+    return result if result.tzinfo else result.replace(tzinfo=dt_util.DEFAULT_TIME_ZONE)
 
 
 class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -59,14 +98,17 @@ class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         self._store: Store[dict[str, Any]] = Store(hass, STORE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         self._state: dict[str, Any] | None = None
-        self._mails_found = 0
         self._dirty = False
+        self._mails_found = 0
         self._session = async_get_clientsession(hass)
-        self._last_geocode = 0.0
+        self._last_nominatim = 0.0
 
     # ------------------------------------------------------------------ Helfer
     def _opt(self, key: str, default: Any) -> Any:
         return self.config_entry.options.get(key, default)
+
+    def _german(self) -> bool:
+        return (self.hass.config.language or "de").startswith("de")
 
     async def _load(self) -> None:
         stored = await self._store.async_load() or {}
@@ -74,13 +116,41 @@ class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._state = {
             "validity": stored.get("validity"),
             "events": events,
-            "photos": stored.get("photos_v2", {}),  # v2: Bild-URLs mit Standardgröße
+            "photos": stored.get("photos_v3", {}),  # v3: verwirft alte Fehlversuche
+            "files": stored.get("files", {}),
             "geo": stored.get("geo", {}),
+            "geo_events": stored.get("geo_events", {}),
+            "home": stored.get("home"),
+            "notified": stored.get("notified", {}),
         }
+
+    async def _save(self) -> None:
+        assert self._state is not None
+        st = self._state
+        await self._store.async_save(
+            {
+                "validity": st["validity"],
+                "events": st["events"],
+                "photos_v3": st["photos"],
+                "files": st["files"],
+                "geo": st["geo"],
+                "geo_events": st["geo_events"],
+                "home": st["home"],
+                "notified": st["notified"],
+                "parser_version": PARSER_VERSION,
+            }
+        )
+        self._dirty = False
 
     @staticmethod
     def _aware(value: str) -> datetime:
         return datetime.fromisoformat(value).replace(tzinfo=dt_util.DEFAULT_TIME_ZONE)
+
+    async def _nominatim_wait(self) -> None:
+        """Nominatim erlaubt höchstens eine Anfrage pro Sekunde."""
+        wait = 1.1 - (time.time() - self._last_nominatim)
+        if wait > 0:
+            await asyncio.sleep(wait)
 
     def _parse_all(self, raws: dict[str, bytes], strict: bool) -> dict[str, dict[str, Any]]:
         seen = dt_util.utcnow().isoformat()
@@ -105,21 +175,50 @@ class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._dirty = True
 
     # ------------------------------------------------------------ Anreicherung
+    def _write_photo(self, name: str, data: bytes) -> None:
+        folder = photo_dir(self.hass)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_bytes(data)
+
+    async def _localize(self, url: str) -> str:
+        """Speichert ein Wikipedia-Foto lokal und gibt eine Home-Assistant-URL zurück."""
+        assert self._state is not None
+        if not url.startswith("https://"):
+            return url  # eigene Fotos (/local/…) bleiben unverändert
+        files = self._state["files"]
+        name = files.get(url)
+        if name and await self.hass.async_add_executor_job((photo_dir(self.hass) / name).is_file):
+            return f"{PHOTO_URL_BASE}/{name}"
+        got = await download_image(self._session, url)
+        if not got:
+            return url  # Notlösung: Browser lädt direkt
+        data, ctype = got
+        ext = _EXTENSIONS.get(ctype)
+        if not ext:
+            return url
+        name = f"{hashlib.sha1(url.encode()).hexdigest()[:20]}.{ext}"
+        await self.hass.async_add_executor_job(self._write_photo, name, data)
+        files[url] = name
+        self._dirty = True
+        return f"{PHOTO_URL_BASE}/{name}"
+
     async def _photo_for(self, model: str) -> str | None:
         assert self._state is not None
         low = model.lower()
         for key, url in parse_overrides(self._opt(CONF_PHOTO_OVERRIDES, "")).items():
             if key in low:
-                return url if url.startswith(("https://", "/")) else None
+                return await self._localize(url) if url.startswith(("https://", "/")) else None
         if not self._opt(CONF_PHOTOS, True) or not model:
             return None
         hit = self._state["photos"].get(model)
-        if hit and (hit.get("url") or time.time() - hit.get("ts", 0) < NEGATIVE_CACHE_SECONDS):
-            return hit.get("url")
-        url = await fetch_photo(self._session, model)
-        self._state["photos"][model] = {"url": url, "ts": time.time()}
-        self._dirty = True
-        return url
+        if hit and (hit.get("url") or time.time() - hit.get("ts", 0) < PHOTO_NEGATIVE_CACHE_SECONDS):
+            url = hit.get("url")
+        else:
+            url = await fetch_photo(self._session, model)
+            _LOGGER.info("Fahrzeugfoto für %r: %s", model, url or "kein Treffer bei Wikipedia")
+            self._state["photos"][model] = {"url": url, "ts": time.time()}
+            self._dirty = True
+        return await self._localize(url) if url else None
 
     async def _coords_for(self, location: str) -> tuple[float, float] | None:
         assert self._state is not None
@@ -132,11 +231,9 @@ class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         hit = self._state["geo"].get(location)
         if hit and (hit.get("lat") is not None or time.time() - hit.get("ts", 0) < NEGATIVE_CACHE_SECONDS):
             return (hit["lat"], hit["lon"]) if hit.get("lat") is not None else None
-        wait = 1.1 - (time.time() - self._last_geocode)
-        if wait > 0:
-            await asyncio.sleep(wait)
+        await self._nominatim_wait()
         coords = await fetch_coordinates(self._session, location)
-        self._last_geocode = time.time()
+        self._last_nominatim = time.time()
         self._state["geo"][location] = {
             "lat": coords[0] if coords else None,
             "lon": coords[1] if coords else None,
@@ -144,6 +241,150 @@ class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         }
         self._dirty = True
         return coords
+
+    # ------------------------------------------------------------ Kalenderabgleich
+    async def _home_city(self) -> str | None:
+        assert self._state is not None
+        override = str(self._opt(CONF_HOME_CITY, "")).strip()
+        if override:
+            return override
+        lat, lon = self.hass.config.latitude, self.hass.config.longitude
+        key = f"{round(lat, 3)},{round(lon, 3)}"
+        hit = self._state.get("home")
+        if hit and hit.get("key") == key and (hit.get("city") or time.time() - hit.get("ts", 0) < NEGATIVE_CACHE_SECONDS):
+            return hit.get("city")
+        await self._nominatim_wait()
+        city = await reverse_city(self._session, lat, lon)
+        self._last_nominatim = time.time()
+        self._state["home"] = {"key": key, "city": city, "ts": time.time()}
+        self._dirty = True
+        return city
+
+    async def _event_place(self, location: str, lookups_left: list[int]) -> dict[str, Any] | None:
+        assert self._state is not None
+        cache = self._state["geo_events"]
+        hit = cache.get(location)
+        if hit and (hit.get("lat") is not None or time.time() - hit.get("ts", 0) < NEGATIVE_CACHE_SECONDS):
+            return hit if hit.get("lat") is not None else None
+        if lookups_left[0] <= 0:
+            return None  # beim nächsten Abruf weiter
+        lookups_left[0] -= 1
+        await self._nominatim_wait()
+        place = await geocode_place(self._session, location)
+        self._last_nominatim = time.time()
+        cache[location] = {**(place or {"lat": None, "lon": None, "city": None}), "ts": time.time()}
+        self._dirty = True
+        return place
+
+    async def _check_calendar(self, bookings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Findet Termine außerhalb der Heimatstadt, für die keine Buchung existiert."""
+        assert self._state is not None
+        calendars = list(self._opt(CONF_CALENDARS, []) or [])
+        if not calendars:
+            return []
+        home_city = await self._home_city()
+        if not home_city:
+            _LOGGER.warning("Heimatstadt konnte nicht bestimmt werden, Kalenderabgleich pausiert (Option 'Heimatstadt' setzen)")
+            return []
+        now = dt_util.now()
+        days = int(self._opt(CONF_LOOKAHEAD_DAYS, DEFAULT_LOOKAHEAD_DAYS))
+        buffer = timedelta(hours=float(self._opt(CONF_BUFFER_HOURS, DEFAULT_BUFFER_HOURS)))
+        try:
+            response = await self.hass.services.async_call(
+                "calendar",
+                "get_events",
+                {"entity_id": calendars, "start_date_time": now, "end_date_time": now + timedelta(days=days)},
+                blocking=True,
+                return_response=True,
+            )
+        except (HomeAssistantError, vol.Invalid) as err:
+            _LOGGER.warning("Kalendertermine konnten nicht gelesen werden: %s", err)
+            return []
+
+        home_pos = (self.hass.config.latitude, self.hass.config.longitude)
+        spans = [(b["start"], b["end"]) for b in bookings]
+        lookups_left = [MAX_EVENT_GEOCODES_PER_POLL]
+        missing: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for calendar_id, payload in (response or {}).items():
+            for ev in (payload or {}).get("events", []):
+                start, end = _to_datetime(ev.get("start")), _to_datetime(ev.get("end"))
+                location = ", ".join(p.strip() for p in str(ev.get("location") or "").splitlines() if p.strip())
+                if not location or start is None:
+                    continue  # ohne Ort oder ganztägig: nicht auswertbar
+                end = end or start + timedelta(hours=1)
+                if end < now:
+                    continue
+                key = f"{ev.get('summary', '')}|{start.isoformat()}|{location}"
+                if key in seen:
+                    continue
+                seen.add(key)
+                place = await self._event_place(location, lookups_left)
+                if not place:
+                    continue
+                outside = is_outside(home_city, home_pos, place.get("city"), (place.get("lat"), place.get("lon")), MIN_OUTSIDE_KM)
+                if not outside or covered(start, end, spans, buffer):
+                    continue
+                missing.append(
+                    {
+                        "key": key,
+                        "summary": str(ev.get("summary") or ""),
+                        "start": start.isoformat(),
+                        "end": end.isoformat(),
+                        "location": location,
+                        "city": place.get("city"),
+                        "calendar": calendar_id,
+                    }
+                )
+        missing.sort(key=lambda m: m["start"])
+        await self._notify(missing, now)
+        return [{k: v for k, v in m.items() if k != "key"} for m in missing]
+
+    async def _notify(self, missing: list[dict[str, Any]], now: datetime) -> None:
+        """Meldet jeden betroffenen Termin genau einmal; erledigte Meldungen werden entfernt."""
+        assert self._state is not None
+        notified: dict[str, str] = self._state["notified"]
+        current = {m["key"] for m in missing}
+        for key in list(notified):
+            if key not in current:  # inzwischen gebucht, gelöscht oder vorbei
+                persistent_notification.async_dismiss(self.hass, f"{DOMAIN}_{hashlib.sha1(key.encode()).hexdigest()[:12]}")
+                del notified[key]
+                self._dirty = True
+        de = self._german()
+        services = [s.strip().removeprefix("notify.") for s in str(self._opt(CONF_NOTIFY_SERVICES, "")).replace("\n", ",").split(",") if s.strip()]
+        title = "teilAuto: Termin ohne Buchung" if de else "teilAuto: appointment without booking"
+        fresh: list[tuple[dict[str, Any], str, str]] = []
+        for m in missing:
+            if m["key"] in notified:
+                continue
+            notified[m["key"]] = m["end"]
+            self._dirty = True
+            start = datetime.fromisoformat(m["start"]).astimezone(dt_util.DEFAULT_TIME_ZONE)
+            when = f"{_WEEKDAYS[start.weekday()]}, {start:%d.%m. %H:%M}"
+            place = m["city"] or m["location"]
+            if de:
+                message = f"Für „{m['summary']}“ ({when}, {place}) gibt es noch keine teilAuto-Buchung."
+            else:
+                message = f"There is no teilAuto booking yet for “{m['summary']}” ({when}, {place})."
+            persistent_notification.async_create(
+                self.hass, message, title=title, notification_id=f"{DOMAIN}_{hashlib.sha1(m['key'].encode()).hexdigest()[:12]}"
+            )
+            self.hass.bus.async_fire(EVENT_MISSING, {k: v for k, v in m.items() if k != "key"})
+            fresh.append((m, when, message))
+        if not fresh or not services:
+            return
+        if len(fresh) == 1:
+            push = fresh[0][2]
+        else:  # Sammelmeldung, damit nicht z. B. 20 Pushes auf einmal kommen
+            lines = [f"{when} {m['summary']} ({m['city'] or m['location']})" for m, when, _ in fresh[:6]]
+            more = len(fresh) - len(lines)
+            head = f"{len(fresh)} Termine ohne teilAuto-Buchung:" if de else f"{len(fresh)} appointments without teilAuto booking:"
+            push = head + "\n" + "\n".join(lines) + (f"\n+{more}" if more > 0 else "")
+        for service in services:
+            try:
+                await self.hass.services.async_call("notify", service, {"title": title, "message": push}, blocking=False)
+            except HomeAssistantError as err:
+                _LOGGER.warning("Benachrichtigung über notify.%s fehlgeschlagen: %s", service, err)
 
     # --------------------------------------------------------------- Aktualisierung
     async def _async_update_data(self) -> dict[str, Any]:
@@ -153,6 +394,9 @@ class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         state = self._state
         data = self.config_entry.data
         history = int(self._opt(CONF_HISTORY_DAYS, DEFAULT_HISTORY_DAYS))
+        if self._opt(CONF_CALENDARS, []):
+            # Für den Kalenderabgleich müssen auch weit im Voraus gebuchte Fahrten gefunden werden.
+            history = max(history, int(self._opt(CONF_LOOKAHEAD_DAYS, DEFAULT_LOOKAHEAD_DAYS)))
         strict = bool(self._opt(CONF_STRICT_AUTH, True))
 
         if not strict:
@@ -223,6 +467,7 @@ class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "location": ev["location"],
                     "remark": ev["remark"],
                     "photo": None,
+                    "photo_status": "not_checked",
                     "latitude": None,
                     "longitude": None,
                 }
@@ -231,28 +476,50 @@ class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         for booking in bookings[:MAX_ENRICHED_BOOKINGS]:
             booking["photo"] = await self._photo_for(booking["model"])
+            if booking["photo"] is None:
+                booking["photo_status"] = "disabled" if not self._opt(CONF_PHOTOS, True) else "not_found"
+            elif booking["photo"].startswith("https://"):
+                booking["photo_status"] = "remote_only"  # lokales Zwischenspeichern fehlgeschlagen
+            else:
+                booking["photo_status"] = "ok"
             coords = await self._coords_for(booking["location"])
             if coords:
                 booking["latitude"], booking["longitude"] = coords
 
+        try:
+            missing = await self._check_calendar(bookings)
+        except Exception:  # noqa: BLE001 - der Kalenderabgleich darf die Buchungsanzeige nie stören
+            _LOGGER.exception("Kalenderabgleich fehlgeschlagen")
+            missing = []
+
         if self._dirty:
-            await self._store.async_save(
-                {
-                    "validity": state["validity"],
-                    "events": state["events"],
-                    "photos_v2": state["photos"],
-                    "geo": state["geo"],
-                    "parser_version": PARSER_VERSION,
-                }
-            )
-            self._dirty = False
+            await self._save()
 
         stats: dict[str, Any] = {"mails_found": self._mails_found, "mails_stored": len(state["events"])}
         for ev in state["events"].values():
             label = ev.get("kind") or f"rejected_{ev.get('reason', 'unknown')}"
             stats[label] = stats.get(label, 0) + 1
 
-        return {"bookings": bookings, "next": bookings[0] if bookings else None, "stats": stats}
+        return {"bookings": bookings, "next": bookings[0] if bookings else None, "missing": missing, "stats": stats}
+
+    async def async_clear_caches(self) -> None:
+        """Leert Foto- und Ortszwischenspeicher (Dienst 'clear_cache') und holt alles neu."""
+        if self._state is None:
+            await self._load()
+        assert self._state is not None
+        st = self._state
+        st["photos"], st["files"], st["geo"], st["geo_events"], st["home"] = {}, {}, {}, {}, None
+        folder = photo_dir(self.hass)
+
+        def _wipe() -> None:
+            if folder.is_dir():
+                for item in folder.iterdir():
+                    if item.is_file():
+                        item.unlink()
+
+        await self.hass.async_add_executor_job(_wipe)
+        await self._save()
+        await self.async_request_refresh()
 
     async def async_remove_store(self) -> None:
         await self._store.async_remove()

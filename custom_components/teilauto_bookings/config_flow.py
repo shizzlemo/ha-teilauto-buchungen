@@ -12,17 +12,24 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 
 from .const import (
+    CONF_BUFFER_HOURS,
+    CONF_CALENDARS,
     CONF_FOLDER,
     CONF_GEOCODE,
     CONF_HISTORY_DAYS,
+    CONF_HOME_CITY,
+    CONF_LOOKAHEAD_DAYS,
+    CONF_NOTIFY_SERVICES,
     CONF_PHOTO_OVERRIDES,
     CONF_PHOTOS,
     CONF_SCAN_INTERVAL,
     CONF_STATIONS,
     CONF_STRICT_AUTH,
+    DEFAULT_BUFFER_HOURS,
     DEFAULT_FOLDER,
     DEFAULT_HISTORY_DAYS,
     DEFAULT_HOST,
+    DEFAULT_LOOKAHEAD_DAYS,
     DEFAULT_PORT,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
@@ -120,6 +127,17 @@ class TeilautoOptionsFlow(OptionsFlow):
                 vol.Required(CONF_GEOCODE, default=o.get(CONF_GEOCODE, True)): bool,
                 vol.Optional(CONF_STATIONS, default=o.get(CONF_STATIONS, "")): _MULTILINE,
                 vol.Optional(CONF_PHOTO_OVERRIDES, default=o.get(CONF_PHOTO_OVERRIDES, "")): _MULTILINE,
+                vol.Optional(CONF_CALENDARS, default=o.get(CONF_CALENDARS, [])): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="calendar", multiple=True)
+                ),
+                vol.Required(CONF_LOOKAHEAD_DAYS, default=o.get(CONF_LOOKAHEAD_DAYS, DEFAULT_LOOKAHEAD_DAYS)): selector.NumberSelector(
+                    selector.NumberSelectorConfig(min=1, max=365, step=1, unit_of_measurement="d", mode=selector.NumberSelectorMode.BOX)
+                ),
+                vol.Required(CONF_BUFFER_HOURS, default=o.get(CONF_BUFFER_HOURS, DEFAULT_BUFFER_HOURS)): selector.NumberSelector(
+                    selector.NumberSelectorConfig(min=0, max=12, step=0.5, unit_of_measurement="h", mode=selector.NumberSelectorMode.BOX)
+                ),
+                vol.Optional(CONF_NOTIFY_SERVICES, default=o.get(CONF_NOTIFY_SERVICES, "")): str,
+                vol.Optional(CONF_HOME_CITY, default=o.get(CONF_HOME_CITY, "")): str,
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)

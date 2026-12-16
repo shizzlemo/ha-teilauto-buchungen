@@ -16,7 +16,7 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: TeilautoConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     coordinator = entry.runtime_data
-    async_add_entities([NextBookingSensor(coordinator), UpcomingCountSensor(coordinator)])
+    async_add_entities([NextBookingSensor(coordinator), UpcomingCountSensor(coordinator), MissingEventsSensor(coordinator)])
 
 
 def _public(booking: dict[str, Any]) -> dict[str, Any]:
@@ -63,6 +63,7 @@ class NextBookingSensor(TeilautoEntity, SensorEntity):
                 "location": nxt["location"],
                 "remark": nxt["remark"],
                 "photo": nxt["photo"],
+                "photo_status": nxt["photo_status"],
                 "latitude": nxt["latitude"],
                 "longitude": nxt["longitude"],
             }
@@ -83,3 +84,18 @@ class UpcomingCountSensor(TeilautoEntity, SensorEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         """Diagnose: wie viele Mails gefunden und warum ggf. abgelehnt wurden."""
         return dict((self.coordinator.data or {}).get("stats", {}))
+
+
+class MissingEventsSensor(TeilautoEntity, SensorEntity):
+    """Kalendertermine außerhalb der Heimatstadt ohne teilAuto-Buchung."""
+
+    def __init__(self, coordinator: TeilautoCoordinator) -> None:
+        super().__init__(coordinator, "missing_count")
+
+    @property
+    def native_value(self) -> int:
+        return len((self.coordinator.data or {}).get("missing", []))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"events": (self.coordinator.data or {}).get("missing", [])}

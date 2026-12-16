@@ -5,13 +5,14 @@ from pathlib import Path
 
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from .const import CARD_FILE, CARD_URL_BASE, DOMAIN, STORE_VERSION, VERSION
-from .coordinator import TeilautoConfigEntry, TeilautoCoordinator
+from .const import CARD_FILE, CARD_URL_BASE, DOMAIN, PHOTO_URL_BASE, STORE_VERSION, VERSION
+from .coordinator import TeilautoConfigEntry, TeilautoCoordinator, photo_dir
 
 PLATFORMS = [Platform.SENSOR, Platform.IMAGE, Platform.DEVICE_TRACKER]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -19,9 +20,21 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Stellt die mitgelieferte Dashboard-Karte bereit (einmal pro Start)."""
+    folder = photo_dir(hass)
+    await hass.async_add_executor_job(lambda: folder.mkdir(parents=True, exist_ok=True))
     await hass.http.async_register_static_paths(
-        [StaticPathConfig(CARD_URL_BASE, str(Path(__file__).parent / "frontend"), False)]
+        [
+            StaticPathConfig(CARD_URL_BASE, str(Path(__file__).parent / "frontend"), False),
+            StaticPathConfig(PHOTO_URL_BASE, str(folder), True),
+        ]
     )
+
+    async def _clear_cache(call: ServiceCall) -> None:
+        for entry in hass.config_entries.async_entries(DOMAIN):
+            if entry.state is ConfigEntryState.LOADED:
+                await entry.runtime_data.async_clear_caches()
+
+    hass.services.async_register(DOMAIN, "clear_cache", _clear_cache)
     add_extra_js_url(hass, f"{CARD_URL_BASE}/{CARD_FILE}?v={VERSION}")
     return True
 

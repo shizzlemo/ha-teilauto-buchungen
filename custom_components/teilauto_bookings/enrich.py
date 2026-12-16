@@ -46,10 +46,11 @@ async def _wiki_thumbnail(session: aiohttp.ClientSession, lang: str, term: str) 
             f"https://{lang}.wikipedia.org/w/api.php", params=params, headers=_HEADERS, timeout=_TIMEOUT
         ) as resp:
             if resp.status != 200:
+                _LOGGER.warning("Wikipedia-Abfrage für %r (%s) lieferte HTTP %s", term, lang, resp.status)
                 return None
             data = await resp.json(content_type=None)
     except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as err:
-        _LOGGER.debug("Wikipedia-Abfrage fehlgeschlagen: %s", err)
+        _LOGGER.warning("Wikipedia-Abfrage für %r (%s) fehlgeschlagen: %s", term, lang, err)
         return None
     pages = (data.get("query") or {}).get("pages") or []
     for page in sorted(pages, key=lambda p: p.get("index", 99)):
@@ -93,3 +94,70 @@ async def fetch_coordinates(session: aiohttp.ClientSession, location: str) -> tu
             except (KeyError, TypeError, ValueError):
                 continue
     return None
+
+
+MAX_IMAGE_BYTES = 5_000_000
+
+
+async def download_image(session: aiohttp.ClientSession, url: str) -> tuple[bytes, str] | None:
+    """Lädt ein Bild herunter (https, nur image/*, höchstens 5 MB)."""
+    if not url.startswith("https://"):
+        return None
+    try:
+        async with session.get(url, headers=_HEADERS, timeout=aiohttp.ClientTimeout(total=20)) as resp:
+            if resp.status != 200:
+                _LOGGER.warning("Fahrzeugfoto konnte nicht geladen werden (HTTP %s): %s", resp.status, url)
+                return None
+            ctype = resp.headers.get("Content-Type", "").split(";")[0].strip()
+            if not ctype.startswith("image/"):
+                _LOGGER.warning("Fahrzeugfoto hat unerwarteten Typ %r: %s", ctype, url)
+                return None
+            chunks: list[bytes] = []
+            size = 0
+            async for chunk in resp.content.iter_chunked(65536):
+                size += len(chunk)
+                if size > MAX_IMAGE_BYTES:
+                    _LOGGER.warning("Fahrzeugfoto ist zu groß: %s", url)
+                    return None
+                chunks.append(chunk)
+            return b"".join(chunks), ctype
+    except (aiohttp.ClientError, TimeoutError) as err:
+        _LOGGER.warning("Fahrzeugfoto konnte nicht geladen werden (%s): %s", err, url)
+        return None
+
+
+def _place_from(item: dict) -> dict | None:
+    try:
+        addr = item.get("address") or {}
+        city = addr.get("city") or addr.get("town") or addr.get("village") or addr.get("municipality") or addr.get("county")
+        return {"lat": float(item["lat"]), "lon": float(item["lon"]), "city": city}
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+async def _nominatim(session: aiohttp.ClientSession, path: str, params: dict) -> dict | list | None:
+    try:
+        async with session.get(
+            f"https://nominatim.openstreetmap.org/{path}", params=params, headers=_HEADERS, timeout=_TIMEOUT
+        ) as resp:
+            if resp.status != 200:
+                return None
+            return await resp.json(content_type=None)
+    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as err:
+        _LOGGER.debug("Nominatim-Abfrage fehlgeschlagen: %s", err)
+        return None
+
+
+async def geocode_place(session: aiohttp.ClientSession, query: str) -> dict | None:
+    """Adresse -> {lat, lon, city} (weltweit)."""
+    data = await _nominatim(session, "search", {"q": query, "format": "jsonv2", "limit": "1", "addressdetails": "1"})
+    return _place_from(data[0]) if isinstance(data, list) and data else None
+
+
+async def reverse_city(session: aiohttp.ClientSession, lat: float, lon: float) -> str | None:
+    """Koordinaten -> Stadtname."""
+    data = await _nominatim(
+        session, "reverse", {"lat": str(lat), "lon": str(lon), "format": "jsonv2", "zoom": "10", "addressdetails": "1"}
+    )
+    place = _place_from(data) if isinstance(data, dict) and "lat" in data else None
+    return place["city"] if place else None
