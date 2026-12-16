@@ -27,6 +27,7 @@ def _public(booking: dict[str, Any]) -> dict[str, Any]:
         "location": booking["location"],
         "remark": booking["remark"],
         "photo": booking["photo"],
+        "photo_status": booking["photo_status"],
         "latitude": booking["latitude"],
         "longitude": booking["longitude"],
     }

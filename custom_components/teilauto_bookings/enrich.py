@@ -13,6 +13,7 @@ import aiohttp
 
 from .booking_parser import geocode_queries
 from .const import USER_AGENT
+from .photo_pick import pick_commons_image
 
 _LOGGER = logging.getLogger(__name__)
 _TIMEOUT = aiohttp.ClientTimeout(total=15)
@@ -62,13 +63,47 @@ async def _wiki_thumbnail(session: aiohttp.ClientSession, lang: str, term: str) 
     return None
 
 
+async def _commons_thumbnail(session: aiohttp.ClientSession, term: str, model: str) -> str | None:
+    """Rückfall: Fotosuche in Wikimedia Commons (viele Fahrzeugfotos pro Modell)."""
+    params = {
+        "action": "query",
+        "format": "json",
+        "formatversion": "2",
+        "generator": "search",
+        "gsrnamespace": "6",
+        "gsrsearch": f"{term} filetype:bitmap",
+        "gsrlimit": "15",
+        "prop": "imageinfo",
+        "iiprop": "url|mime",
+        "iiurlwidth": "960",
+    }
+    try:
+        async with session.get(
+            "https://commons.wikimedia.org/w/api.php", params=params, headers=_HEADERS, timeout=_TIMEOUT
+        ) as resp:
+            if resp.status != 200:
+                _LOGGER.warning("Commons-Abfrage für %r lieferte HTTP %s", term, resp.status)
+                return None
+            data = await resp.json(content_type=None)
+    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as err:
+        _LOGGER.warning("Commons-Abfrage für %r fehlgeschlagen: %s", term, err)
+        return None
+    return pick_commons_image((data.get("query") or {}).get("pages") or [], model)
+
+
 async def fetch_photo(session: aiohttp.ClientSession, model: str) -> str | None:
-    """Sucht ein Modellfoto; nur Bilder von upload.wikimedia.org werden akzeptiert."""
+    """Sucht ein Modellfoto (Wikipedia, dann Commons); nur upload.wikimedia.org wird akzeptiert."""
     for lang in ("de", "en"):
         for term in _terms(model):
             url = await _wiki_thumbnail(session, lang, term)
             if url:
+                _LOGGER.debug("Foto für %r aus Wikipedia (%s)", model, lang)
                 return url
+    for term in _terms(model):
+        url = await _commons_thumbnail(session, term, model)
+        if url:
+            _LOGGER.debug("Foto für %r aus Wikimedia Commons", model)
+            return url
     return None
 
 

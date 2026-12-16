@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 DOMAIN = "teilauto_bookings"
-VERSION = "0.3.1"  # muss mit manifest.json und frontend/teilauto-booking-card.js übereinstimmen
+VERSION = "0.3.2"  # muss mit manifest.json und frontend/teilauto-booking-card.js übereinstimmen
 CARD_URL_BASE = "/teilauto_bookings_static"
 CARD_FILE = "teilauto-booking-card.js"
 PHOTO_URL_BASE = "/teilauto_bookings_photos"
@@ -39,6 +39,6 @@ NEGATIVE_CACHE_SECONDS = 24 * 3600
 PHOTO_NEGATIVE_CACHE_SECONDS = 3600
 
 USER_AGENT = (
-    "HomeAssistant-teilauto_bookings/0.3.1 "
+    "HomeAssistant-teilauto_bookings/0.3.2 "
     "(+https://github.com/shizzlemo/ha-teilauto-buchungen)"
 )

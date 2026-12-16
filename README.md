@@ -100,6 +100,8 @@ Das Symbol und Logo liegen im Ordner `custom_components/teilauto_bookings/brand/
 ## Fehlersuche bei Fotos
 
 - Am Sensor „Nächste Buchung“ zeigt das Attribut `photo_status`, was los ist: `ok` (Foto lokal gespeichert), `not_found` (Wikipedia hat kein Bild zum Modell geliefert), `remote_only` (Download fehlgeschlagen, der Browser lädt direkt), `disabled` (Option aus).
+- Dasselbe `photo_status` steht auch bei jeder Buchung im Attribut `bookings`.
+- Findet Wikipedia kein Bild zum Modell, sucht die Integration als Rückfall in Wikimedia Commons nach einem passenden Fahrzeugfoto (Innenraum-, Motor- und Detailbilder werden ausgeschlossen).
 - Im Protokoll steht pro Modell eine Zeile „Fahrzeugfoto für …“, bei Netzwerkproblemen eine Warnung mit HTTP-Status.
 - Der Dienst `teilauto_bookings.clear_cache` (Entwicklerwerkzeuge → Aktionen → „Zwischenspeicher leeren“) löscht gemerkte Fotos und Orte und sucht alles neu.
 - Bei `not_found` kannst du in den Optionen ein eigenes Foto für das Modell hinterlegen (`Megane = /local/teilauto/megane.jpg`).
