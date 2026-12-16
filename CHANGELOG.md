@@ -1,0 +1,47 @@
+# Changelog
+
+Alle wichtigen Änderungen an diesem Projekt. Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
+Zu jeder Version in `manifest.json` gehört ein Abschnitt `## [x.y.z] - Datum`; daraus entstehen die Release-Notes auf GitHub und in HACS.
+
+## [0.3.2] - 2026-12-16
+### Neu
+- Fahrzeugfoto: Findet Wikipedia kein Bild zum Modell, wird als Rückfall in Wikimedia Commons gesucht (Innenraum-, Motor- und Detailbilder werden ausgeschlossen).
+- Das Attribut `photo_status` steht jetzt bei jeder Buchung im Attribut `bookings`.
+- Releases: Beim Hochladen einer neuen Version legt GitHub automatisch ein Release mit diesen Notizen an, HACS zeigt dann die Versionsnummer statt eines Commit-Hashs.
+
+## [0.3.1] - 2026-12-16
+### Neu
+- Kalenderabgleich: Prüfzeitraum standardmäßig 365 Tage (einstellbar bis 365). Mails werden bei aktivem Abgleich automatisch mindestens so weit zurück ausgewertet.
+- Mehrere neue Termine ohne Buchung führen zu einer Sammel-Push statt vieler Einzelmeldungen.
+- Dienst `teilauto_bookings.clear_cache` („Zwischenspeicher leeren“).
+- Attribut `photo_status` am Sensor „Nächste Buchung“ zur Fehlersuche bei Fotos.
+- Karte: Platzhalter-Symbol, wenn kein Foto vorhanden ist oder nicht lädt.
+### Geändert
+- Erfolglose Fotosuchen werden nur noch 1 Stunde statt 24 Stunden gemerkt; alte Fehlversuche werden verworfen.
+- Fehler bei Wikipedia-Abfragen erscheinen als Warnung im Protokoll.
+
+## [0.3.0] - 2026-12-16
+### Neu
+- Fahrzeugfotos werden lokal zwischengespeichert und von Home Assistant ausgeliefert (Marker auf der Karte, Foto-Entität).
+- Karte: Button „Route“ öffnet die Karten-App (`maps_provider`: google, apple, osm).
+- Kalenderabgleich: Termine mit Ort außerhalb der Heimatstadt ohne passende Buchung lösen eine Benachrichtigung aus (Sensor „Termine ohne Buchung“, Ereignis `teilauto_bookings_missing_booking`).
+
+## [0.2.1] - 2026-12-16
+### Behoben
+- Fahrzeugfoto: Die Integration lädt das Bild selbst mit eigenem User-Agent (der Bild-Proxy lieferte Fehler 500) und nutzt Standard-Thumbnailgrößen.
+### Neu
+- Symbol und Logo der Integration.
+
+## [0.2.0] - 2026-12-16
+### Neu
+- Dashboard-Karte `custom:teilauto-booking-card` wird mit der Integration ausgeliefert und automatisch registriert.
+
+## [0.1.1] - 2026-12-16
+### Neu
+- Diagnose: Ablehnungsgründe und Mailzähler als Attribute des Sensors „Anstehende Buchungen“, Zusammenfassung im Protokoll.
+### Behoben
+- Wegen DKIM verworfene Mails werden erneut geprüft, nachdem die Option abgeschaltet wurde.
+
+## [0.1.0] - 2026-12-16
+### Neu
+- Erste Version: Buchung, Änderung und Storno aus Bestätigungsmails per IMAP, Sensoren, Fahrzeugfoto aus Wikipedia, Stationskoordinaten per Nominatim, Device-Tracker für die Karte.

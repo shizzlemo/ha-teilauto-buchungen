@@ -116,6 +116,10 @@ Der Button „Route“ öffnet einen Link der Form `https://www.google.com/maps/
 - Das Foto ist ein Wikipedia-Modellbild, die Trefferqualität schwankt. Dafür gibt es die eigenen Fotos.
 - Funktioniert nur mit den heutigen Mailformaten. Ändert teilAuto den Text, muss der Parser angepasst werden. Bitte ein Issue mit einer anonymisierten Beispielmail eröffnen.
 
+## Versionen und Releases
+
+Jede Version steht in `manifest.json` und hat einen Abschnitt in `CHANGELOG.md`. Sobald eine neue Version nach `main` hochgeladen wird, legt der Workflow `.github/workflows/release.yml` automatisch ein GitHub-Release `vX.Y.Z` mit den Changelog-Notizen an. HACS zeigt dadurch „Version 0.3.2 installiert, 0.3.3 verfügbar“ samt Release-Notes statt Commit-Hashs. Falls ein Release einmal fehlt: *Actions → Release → Run workflow*.
+
 ## Entwicklung
 
 Der Parser (`booking_parser.py`) hat keine Home-Assistant-Abhängigkeit: `pip install pytest && pytest`. Die Karte (`frontend/teilauto-booking-card.js`) kommt ohne Build-Schritt aus. Versionsnummern in `manifest.json`, `const.py` und der Karte müssen übereinstimmen (wird getestet).

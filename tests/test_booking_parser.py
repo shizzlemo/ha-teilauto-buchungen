@@ -131,3 +131,15 @@ def test_versions_are_consistent():
     const = re.search(r'^VERSION = "([^"]+)"', (base / "const.py").read_text(encoding="utf-8"), re.M).group(1)
     card = re.search(r'CARD_VERSION = "([^"]+)"', (base / "frontend" / "teilauto-booking-card.js").read_text(encoding="utf-8")).group(1)
     assert manifest == const == card
+
+
+def test_changelog_has_entry_for_current_version():
+    import json
+    import re
+
+    root = _PATH.parents[2]
+    version = json.loads((_PATH.parent / "manifest.json").read_text(encoding="utf-8"))["version"]
+    changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert re.search(rf"^## \[{re.escape(version)}\] - \d{{4}}-\d{{2}}-\d{{2}}$", changelog, re.M)
+    section = re.search(rf"^## \[{re.escape(version)}\].*?(?=^## \[|\Z)", changelog, re.M | re.S).group(0)
+    assert len(section.strip().splitlines()) > 2  # nicht leer
