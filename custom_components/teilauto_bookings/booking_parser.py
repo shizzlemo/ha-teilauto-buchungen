@@ -111,21 +111,33 @@ def _mail_date(msg: Message) -> str:
         return "1970-01-01T00:00:00+00:00"
 
 
-def parse_email(raw: bytes, *, strict: bool = True) -> dict[str, Any] | None:
-    """Wertet eine Mail aus. Gibt None zurück, wenn sie keine Buchungsmail ist."""
+def parse_email(
+    raw: bytes, *, strict: bool = True, reject: list[str] | None = None
+) -> dict[str, Any] | None:
+    """Wertet eine Mail aus. Gibt None zurück, wenn sie keine Buchungsmail ist.
+
+    Der Grund einer Ablehnung wird an `reject` angehängt (parse_error, sender,
+    dkim, subject, no_period).
+    """
+
+    def _no(reason: str) -> None:
+        if reject is not None:
+            reject.append(reason)
+        return None
+
     try:
         msg = BytesParser(policy=policy.default).parsebytes(raw)
     except Exception:  # noqa: BLE001 - defekte Mails dürfen nie die Integration stören
-        return None
+        return _no("parse_error")
 
     if parseaddr(str(msg.get("From", "")))[1].lower() != SENDER:
-        return None
+        return _no("sender")
     if strict and not _auth_ok(msg):
-        return None
+        return _no("dkim")
 
     kind = _kind(str(msg.get("Subject", "")).replace("\n", " "))
     if kind is None:
-        return None
+        return _no("subject")
 
     fields: dict[str, list[str]] = {}
     for key, value in _FIELD.findall(_body_text(msg)):
@@ -142,7 +154,7 @@ def parse_email(raw: bytes, *, strict: bool = True) -> dict[str, Any] | None:
     else:
         new_dts = _datetimes(first("Buchungszeitraum"))
     if not new_dts:
-        return None
+        return _no("no_period")
 
     vehicle = first("Fahrzeug").strip().strip(",").strip()
     plate_match = _PLATE.search(vehicle)

@@ -107,3 +107,16 @@ def test_overrides_and_coordinates():
     assert bp.parse_overrides("Megane = /local/m.jpg\nkaputt") == {"megane": "/local/m.jpg"}
     assert bp.parse_coordinates("51.5, 11.9") == (51.5, 11.9)
     assert bp.parse_coordinates("99, 11") is None
+
+
+def test_reject_reasons():
+    body = ["Buchungszeitraum: Do, 17.12.2026, 09:00 - Do, 17.12.2026, 10:00"]
+    for mail, expected in (
+        (make_mail("Buchung vom Do, 17.12.2026, 09:00 für X", body, auth="mx; dkim=fail header.i=@teilauto.net"), "dkim"),
+        (make_mail("Buchung vom Do, 17.12.2026, 09:00 für X", body, sender="evil@example.com"), "sender"),
+        (make_mail("Newsletter", body), "subject"),
+        (make_mail("Buchung vom Do, 17.12.2026, 09:00 für X", ["Fahrzeug: Auto"]), "no_period"),
+    ):
+        reasons = []
+        assert bp.parse_email(mail, reject=reasons) is None
+        assert reasons == [expected]

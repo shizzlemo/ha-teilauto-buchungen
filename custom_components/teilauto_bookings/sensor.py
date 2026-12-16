@@ -78,3 +78,8 @@ class UpcomingCountSensor(TeilautoEntity, SensorEntity):
     @property
     def native_value(self) -> int:
         return len((self.coordinator.data or {}).get("bookings", []))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Diagnose: wie viele Mails gefunden und warum ggf. abgelehnt wurden."""
+        return dict((self.coordinator.data or {}).get("stats", {}))

@@ -19,10 +19,11 @@ DEFAULT_SCAN_INTERVAL = 15  # Minuten
 DEFAULT_HISTORY_DAYS = 90
 
 STORE_VERSION = 1
+PARSER_VERSION = 2  # erhöhen, wenn der Parser geändert wurde: Mails werden dann neu ausgewertet
 MAX_ENRICHED_BOOKINGS = 5
 NEGATIVE_CACHE_SECONDS = 24 * 3600
 
 USER_AGENT = (
-    "HomeAssistant-teilauto_bookings/0.1.0 "
+    "HomeAssistant-teilauto_bookings/0.1.1 "
     "(+https://github.com/shizzlemo/ha-teilauto-buchungen)"
 )

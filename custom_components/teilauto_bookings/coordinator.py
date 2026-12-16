@@ -32,6 +32,7 @@ from .const import (
     DOMAIN,
     MAX_ENRICHED_BOOKINGS,
     NEGATIVE_CACHE_SECONDS,
+    PARSER_VERSION,
     STORE_VERSION,
 )
 from .enrich import fetch_coordinates, fetch_photo
@@ -58,6 +59,7 @@ class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         self._store: Store[dict[str, Any]] = Store(hass, STORE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         self._state: dict[str, Any] | None = None
+        self._mails_found = 0
         self._dirty = False
         self._session = async_get_clientsession(hass)
         self._last_geocode = 0.0
@@ -68,9 +70,10 @@ class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def _load(self) -> None:
         stored = await self._store.async_load() or {}
+        events = stored.get("events", {}) if stored.get("parser_version") == PARSER_VERSION else {}
         self._state = {
             "validity": stored.get("validity"),
-            "events": stored.get("events", {}),
+            "events": events,
             "photos": stored.get("photos", {}),
             "geo": stored.get("geo", {}),
         }
@@ -83,9 +86,10 @@ class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         seen = dt_util.utcnow().isoformat()
         parsed: dict[str, dict[str, Any]] = {}
         for key, raw in raws.items():
-            event = parse_email(raw, strict=strict)
+            reasons: list[str] = []
+            event = parse_email(raw, strict=strict, reject=reasons)
             # Nicht auswertbare Mails werden vermerkt, damit sie nicht erneut geladen werden.
-            parsed[key] = event or {"kind": None, "mail_date": seen}
+            parsed[key] = event or {"kind": None, "mail_date": seen, "reason": reasons[0] if reasons else "unknown"}
         return parsed
 
     def _prune(self, history_days: int) -> None:
@@ -149,9 +153,17 @@ class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         state = self._state
         data = self.config_entry.data
         history = int(self._opt(CONF_HISTORY_DAYS, DEFAULT_HISTORY_DAYS))
+        strict = bool(self._opt(CONF_STRICT_AUTH, True))
+
+        if not strict:
+            # Wegen DKIM verworfene Mails erneut prüfen, nachdem die Option abgeschaltet wurde.
+            for key, ev in list(state["events"].items()):
+                if ev.get("reason") == "dkim":
+                    del state["events"][key]
+                    self._dirty = True
 
         try:
-            validity, raws = await self.hass.async_add_executor_job(
+            validity, raws, found = await self.hass.async_add_executor_job(
                 fetch_new_messages,
                 data[CONF_HOST],
                 data[CONF_PORT],
@@ -173,10 +185,24 @@ class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._dirty = True
 
         if raws:
-            strict = bool(self._opt(CONF_STRICT_AUTH, True))
-            state["events"].update(await self.hass.async_add_executor_job(self._parse_all, raws, strict))
+            parsed = await self.hass.async_add_executor_job(self._parse_all, raws, strict)
+            state["events"].update(parsed)
             self._dirty = True
+            rejected: dict[str, int] = {}
+            for ev in parsed.values():
+                if not ev.get("kind"):
+                    rejected[ev["reason"]] = rejected.get(ev["reason"], 0) + 1
+            _LOGGER.info(
+                "%s Mails von teilAuto gefunden, %s neu geprüft: %s als Buchungsmail erkannt, abgelehnt: %s",
+                found,
+                len(raws),
+                len(parsed) - sum(rejected.values()),
+                rejected or "keine",
+            )
+        else:
+            _LOGGER.debug("%s Mails von teilAuto gefunden, keine neuen", found)
 
+        self._mails_found = found
         self._prune(history)
 
         active = replay([e for e in state["events"].values() if e.get("kind")])
@@ -210,10 +236,15 @@ class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 booking["latitude"], booking["longitude"] = coords
 
         if self._dirty:
-            await self._store.async_save(state)
+            await self._store.async_save({**state, "parser_version": PARSER_VERSION})
             self._dirty = False
 
-        return {"bookings": bookings, "next": bookings[0] if bookings else None}
+        stats: dict[str, Any] = {"mails_found": self._mails_found, "mails_stored": len(state["events"])}
+        for ev in state["events"].values():
+            label = ev.get("kind") or f"rejected_{ev.get('reason', 'unknown')}"
+            stats[label] = stats.get(label, 0) + 1
+
+        return {"bookings": bookings, "next": bookings[0] if bookings else None, "stats": stats}
 
     async def async_remove_store(self) -> None:
         await self._store.async_remove()

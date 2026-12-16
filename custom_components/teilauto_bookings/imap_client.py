@@ -65,8 +65,8 @@ def fetch_new_messages(
     folder: str,
     history_days: int,
     known_keys: set[str],
-) -> tuple[str, dict[str, bytes]]:
-    """Holt neue Mails von teilAuto. Gibt (UIDVALIDITY, {schlüssel: rohdaten}) zurück."""
+) -> tuple[str, dict[str, bytes], int]:
+    """Holt neue Mails von teilAuto. Gibt (UIDVALIDITY, {schlüssel: rohdaten}, Treffer) zurück."""
     conn = _connect(host, port, user, password)
     try:
         validity = _select_readonly(conn, folder)
@@ -74,9 +74,10 @@ def fetch_new_messages(
         since_s = f"{since.day:02d}-{_MONTHS[since.month - 1]}-{since.year}"
         typ, data = conn.uid("SEARCH", None, "FROM", SENDER, "SINCE", since_s)
         if typ != "OK" or not data or not data[0]:
-            return validity, {}
+            return validity, {}, 0
+        uids = data[0].split()
         result: dict[str, bytes] = {}
-        for uid in data[0].split():
+        for uid in uids:
             key = f"{validity}:{uid.decode()}"
             if key in known_keys:
                 continue
@@ -89,7 +90,7 @@ def fetch_new_messages(
             raw = msg_data[0][1]
             if isinstance(raw, bytes) and len(raw) <= MAX_MESSAGE_BYTES:
                 result[key] = raw
-        return validity, result
+        return validity, result, len(uids)
     finally:
         try:
             conn.logout()
