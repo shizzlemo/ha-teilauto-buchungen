@@ -9,7 +9,7 @@
  *   hide_when_empty: false                    # Karte ausblenden, wenn nichts ansteht
  *   tracker: device_tracker.…                 # optional, sonst automatisch gefunden
  */
-const CARD_VERSION = "0.2.0";
+const CARD_VERSION = "0.2.1";
 const DEFAULTS = { show_map: true, map_zoom: 15, show_upcoming: true, hide_when_empty: false };
 
 const STRINGS = {

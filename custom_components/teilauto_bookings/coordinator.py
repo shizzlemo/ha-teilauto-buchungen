@@ -74,7 +74,7 @@ class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._state = {
             "validity": stored.get("validity"),
             "events": events,
-            "photos": stored.get("photos", {}),
+            "photos": stored.get("photos_v2", {}),  # v2: Bild-URLs mit Standardgröße
             "geo": stored.get("geo", {}),
         }
 
@@ -236,7 +236,15 @@ class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 booking["latitude"], booking["longitude"] = coords
 
         if self._dirty:
-            await self._store.async_save({**state, "parser_version": PARSER_VERSION})
+            await self._store.async_save(
+                {
+                    "validity": state["validity"],
+                    "events": state["events"],
+                    "photos_v2": state["photos"],
+                    "geo": state["geo"],
+                    "parser_version": PARSER_VERSION,
+                }
+            )
             self._dirty = False
 
         stats: dict[str, Any] = {"mails_found": self._mails_found, "mails_stored": len(state["events"])}

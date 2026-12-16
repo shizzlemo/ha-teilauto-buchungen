@@ -39,7 +39,7 @@ async def _wiki_thumbnail(session: aiohttp.ClientSession, lang: str, term: str) 
         "gsrlimit": "5",
         "prop": "pageimages",
         "piprop": "thumbnail",
-        "pithumbsize": "800",
+        "pithumbsize": "960",  # Standardgröße; Wikimedia lehnt andere Breiten teils ab
     }
     try:
         async with session.get(

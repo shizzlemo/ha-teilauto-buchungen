@@ -73,6 +73,10 @@ Sie zeigt Fahrzeugfoto, Fahrzeug, Zeitraum („Morgen, 09:00–14:00“, „Läu
 
 Für das Wallpanel kannst du `hide_when_empty: true` setzen oder die Karte in eine *Bedingte Karte* auf `sensor.teilauto_anstehende_buchungen` legen.
 
+## Symbol der Integration
+
+Das Symbol und Logo liegen im Ordner `custom_components/teilauto_bookings/brand/` (eigene Gestaltung, nicht das teilAuto-Logo). Aktuelle Home-Assistant-Versionen zeigen sie direkt aus dem Ordner an. Nach dem ersten Einspielen Home Assistant neu starten und den Browser-Cache leeren (Strg+F5).
+
 ## Grenzen
 
 - Poolfahrzeuge werden von teilAuto erst kurz vor Beginn konkret zugeteilt; das Kennzeichen kann sich ändern.
