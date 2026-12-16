@@ -49,29 +49,29 @@ Was die Integration tut und nicht tut:
 - **Eigene Fotos**, eine Zeile pro Modell:
   `Megane = /local/teilauto/megane.jpg`
 
-## Beispiel-Dashboard
+## Dashboard-Karte (mitgeliefert)
+
+Die Integration bringt eine eigene Karte mit und registriert sie beim Start automatisch, ein Eintrag unter *Dashboard-Ressourcen* ist nicht nötig. Nach der Installation bzw. dem Update einmal Home Assistant neu starten und die Seite im Browser mit **Strg+F5** neu laden.
+
+Die Karte findest du im Karten-Dialog unter „teilAuto Buchung“. Per YAML:
 
 ```yaml
-type: vertical-stack
-cards:
-  - type: picture-entity
-    entity: image.teilauto_foto_nachste_buchung
-    show_name: false
-    show_state: false
-  - type: markdown
-    content: >
-      {% set s = 'sensor.teilauto_nachste_buchung' %}
-      {% if states(s) not in ['unknown', 'unavailable'] %}
-      **{{ state_attr(s, 'vehicle') }}**  
-      {{ as_timestamp(states(s)) | timestamp_custom('%a, %d.%m.%Y %H:%M') }} – {{ as_timestamp(state_attr(s, 'end')) | timestamp_custom('%H:%M') }}  
-      {{ state_attr(s, 'location') }}  
-      {{ state_attr(s, 'remark') }}
-      {% else %}Keine anstehende Buchung.{% endif %}
-  - type: map
-    entities:
-      - device_tracker.teilauto_station_nachste_buchung
-    default_zoom: 15
+type: custom:teilauto-booking-card
+entity: sensor.teilauto_nachste_buchung
 ```
+
+Sie zeigt Fahrzeugfoto, Fahrzeug, Zeitraum („Morgen, 09:00–14:00“, „Läuft jetzt“ während der Buchung), Station, Bemerkung, eine Karte mit dem Standort und bis zu drei weitere Buchungen. Ein Klick auf den Text öffnet den Sensor.
+
+| Option | Standard | Bedeutung |
+|---|---|---|
+| `entity` | – | Sensor „Nächste Buchung“ (Pflicht) |
+| `show_map` | `true` | Standortkarte anzeigen |
+| `map_zoom` | `15` | Zoomstufe der Karte |
+| `show_upcoming` | `true` | weitere Buchungen auflisten |
+| `hide_when_empty` | `false` | Karte ausblenden, wenn nichts ansteht |
+| `tracker` | automatisch | Device-Tracker der Station, nur nötig, wenn die automatische Suche nichts findet |
+
+Für das Wallpanel kannst du `hide_when_empty: true` setzen oder die Karte in eine *Bedingte Karte* auf `sensor.teilauto_anstehende_buchungen` legen.
 
 ## Grenzen
 
@@ -81,6 +81,6 @@ cards:
 
 ## Entwicklung
 
-Der Parser (`booking_parser.py`) hat keine Home-Assistant-Abhängigkeit: `pip install pytest && pytest`.
+Der Parser (`booking_parser.py`) hat keine Home-Assistant-Abhängigkeit: `pip install pytest && pytest`. Die Karte (`frontend/teilauto-booking-card.js`) kommt ohne Build-Schritt aus. Versionsnummern in `manifest.json`, `const.py` und der Karte müssen übereinstimmen (wird getestet).
 
 Lizenz: MIT

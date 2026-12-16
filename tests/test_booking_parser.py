@@ -120,3 +120,14 @@ def test_reject_reasons():
         reasons = []
         assert bp.parse_email(mail, reject=reasons) is None
         assert reasons == [expected]
+
+
+def test_versions_are_consistent():
+    import json
+    import re
+
+    base = _PATH.parent
+    manifest = json.loads((base / "manifest.json").read_text(encoding="utf-8"))["version"]
+    const = re.search(r'^VERSION = "([^"]+)"', (base / "const.py").read_text(encoding="utf-8"), re.M).group(1)
+    card = re.search(r'CARD_VERSION = "([^"]+)"', (base / "frontend" / "teilauto-booking-card.js").read_text(encoding="utf-8")).group(1)
+    assert manifest == const == card
