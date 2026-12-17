@@ -1,0 +1,52 @@
+name: Release
+# Legt automatisch ein GitHub-Release an, sobald die Version in manifest.json neu ist.
+# Die Release-Notes stammen aus dem passenden Abschnitt in CHANGELOG.md.
+on:
+  push:
+    branches: [main]
+    paths:
+      - custom_components/teilauto_bookings/manifest.json
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version lesen
+        id: version
+        run: |
+          VERSION=$(python3 -c "import json; print(json.load(open('custom_components/teilauto_bookings/manifest.json'))['version'])")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Prüfen, ob das Release schon existiert
+        id: exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v${{ steps.version.outputs.version }}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Release-Notes aus CHANGELOG.md
+        if: steps.exists.outputs.exists == 'false'
+        run: |
+          awk -v v="${{ steps.version.outputs.version }}" '/^## \[/ { p = (index($0, "[" v "]") > 0); next } p' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then echo "Version ${{ steps.version.outputs.version }}" > notes.md; fi
+          cat notes.md
+
+      - name: Release erstellen
+        if: steps.exists.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${{ steps.version.outputs.version }}" \
+            --title "v${{ steps.version.outputs.version }}" \
+            --notes-file notes.md \
+            --target "${{ github.sha }}"
