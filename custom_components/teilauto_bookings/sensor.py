@@ -28,6 +28,7 @@ def _public(booking: dict[str, Any]) -> dict[str, Any]:
         "remark": booking["remark"],
         "photo": booking["photo"],
         "photo_status": booking["photo_status"],
+        "photo_remote": booking["photo_remote"],
         "latitude": booking["latitude"],
         "longitude": booking["longitude"],
     }
@@ -65,6 +66,7 @@ class NextBookingSensor(TeilautoEntity, SensorEntity):
                 "remark": nxt["remark"],
                 "photo": nxt["photo"],
                 "photo_status": nxt["photo_status"],
+                "photo_remote": nxt["photo_remote"],
                 "latitude": nxt["latitude"],
                 "longitude": nxt["longitude"],
             }

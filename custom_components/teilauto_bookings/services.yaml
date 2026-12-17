@@ -1,1 +1,9 @@
 clear_cache:
+
+test_photo:
+  fields:
+    model:
+      required: true
+      example: Renault Megane Grandtour
+      selector:
+        text:

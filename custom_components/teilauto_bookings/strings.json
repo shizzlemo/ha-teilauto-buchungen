@@ -85,6 +85,16 @@
     "clear_cache": {
       "name": "Clear cache",
       "description": "Deletes remembered vehicle photos, station coordinates and place lookups and reloads everything."
+    },
+    "test_photo": {
+      "name": "Test photo",
+      "description": "Checks step by step whether a photo can be found and downloaded for a vehicle model.",
+      "fields": {
+        "model": {
+          "name": "Model",
+          "description": "Vehicle model, e.g. Renault Megane Grandtour"
+        }
+      }
     }
   }
 }

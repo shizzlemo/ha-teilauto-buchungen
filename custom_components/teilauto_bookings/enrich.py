@@ -29,8 +29,8 @@ def _terms(model: str) -> list[str]:
     return terms
 
 
-async def _wiki_thumbnail(session: aiohttp.ClientSession, lang: str, term: str) -> str | None:
-    params = {
+def _wiki_params(term: str) -> dict[str, str]:
+    return {
         "action": "query",
         "format": "json",
         "formatversion": "2",
@@ -42,6 +42,25 @@ async def _wiki_thumbnail(session: aiohttp.ClientSession, lang: str, term: str) 
         "piprop": "thumbnail",
         "pithumbsize": "960",  # Standardgröße; Wikimedia lehnt andere Breiten teils ab
     }
+
+
+def _commons_params(term: str) -> dict[str, str]:
+    return {
+        "action": "query",
+        "format": "json",
+        "formatversion": "2",
+        "generator": "search",
+        "gsrnamespace": "6",
+        "gsrsearch": f"{term} filetype:bitmap",
+        "gsrlimit": "15",
+        "prop": "imageinfo",
+        "iiprop": "url|mime",
+        "iiurlwidth": "960",
+    }
+
+
+async def _wiki_thumbnail(session: aiohttp.ClientSession, lang: str, term: str) -> str | None:
+    params = _wiki_params(term)
     try:
         async with session.get(
             f"https://{lang}.wikipedia.org/w/api.php", params=params, headers=_HEADERS, timeout=_TIMEOUT
@@ -65,18 +84,7 @@ async def _wiki_thumbnail(session: aiohttp.ClientSession, lang: str, term: str) 
 
 async def _commons_thumbnail(session: aiohttp.ClientSession, term: str, model: str) -> str | None:
     """Rückfall: Fotosuche in Wikimedia Commons (viele Fahrzeugfotos pro Modell)."""
-    params = {
-        "action": "query",
-        "format": "json",
-        "formatversion": "2",
-        "generator": "search",
-        "gsrnamespace": "6",
-        "gsrsearch": f"{term} filetype:bitmap",
-        "gsrlimit": "15",
-        "prop": "imageinfo",
-        "iiprop": "url|mime",
-        "iiurlwidth": "960",
-    }
+    params = _commons_params(term)
     try:
         async with session.get(
             "https://commons.wikimedia.org/w/api.php", params=params, headers=_HEADERS, timeout=_TIMEOUT
@@ -196,3 +204,53 @@ async def reverse_city(session: aiohttp.ClientSession, lat: float, lon: float) -
     )
     place = _place_from(data) if isinstance(data, dict) and "lat" in data else None
     return place["city"] if place else None
+
+
+async def diagnose_photo(session: aiohttp.ClientSession, model: str) -> dict:
+    """Prüft die Fotosuche Schritt für Schritt (Dienst 'test_photo')."""
+    report: dict = {"model": model, "schritte": []}
+
+    async def get_json(url: str, params: dict[str, str]) -> tuple[object, dict | None]:
+        try:
+            async with session.get(url, params=params, headers=_HEADERS, timeout=_TIMEOUT) as resp:
+                if resp.status != 200:
+                    return resp.status, None
+                return resp.status, await resp.json(content_type=None)
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as err:
+            return f"Fehler: {err}", None
+
+    picked: str | None = None
+    for lang in ("de", "en"):
+        status, data = await get_json(f"https://{lang}.wikipedia.org/w/api.php", _wiki_params(model))
+        pages = sorted(((data or {}).get("query") or {}).get("pages") or [], key=lambda p: p.get("index", 99))
+        report["schritte"].append(
+            {
+                "quelle": f"wikipedia_{lang}",
+                "http": status,
+                "treffer": [{"titel": p.get("title"), "hat_bild": bool((p.get("thumbnail") or {}).get("source"))} for p in pages[:5]],
+            }
+        )
+        for page in pages:
+            url = (page.get("thumbnail") or {}).get("source")
+            if url and not picked and urlparse(url).hostname == _ALLOWED_IMAGE_HOST:
+                picked = url
+    status, data = await get_json("https://commons.wikimedia.org/w/api.php", _commons_params(model))
+    pages = sorted(((data or {}).get("query") or {}).get("pages") or [], key=lambda p: p.get("index", 99))
+    commons = pick_commons_image(pages, model)
+    report["schritte"].append(
+        {"quelle": "commons", "http": status, "treffer": [p.get("title") for p in pages[:8]], "gewaehlt": commons}
+    )
+    picked = picked or commons
+    report["gewaehltes_bild"] = picked
+    if picked:
+        try:
+            async with session.get(picked, headers=_HEADERS, timeout=aiohttp.ClientTimeout(total=20)) as resp:
+                body = await resp.content.read(65536)
+                report["download"] = {
+                    "http": resp.status,
+                    "content_type": resp.headers.get("Content-Type"),
+                    "erste_bytes": len(body),
+                }
+        except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+            report["download"] = {"fehler": str(err)}
+    return report

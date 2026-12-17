@@ -468,6 +468,7 @@ class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "remark": ev["remark"],
                     "photo": None,
                     "photo_status": "not_checked",
+                    "photo_remote": None,
                     "latitude": None,
                     "longitude": None,
                 }
@@ -476,6 +477,7 @@ class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         for booking in bookings[:MAX_ENRICHED_BOOKINGS]:
             booking["photo"] = await self._photo_for(booking["model"])
+            booking["photo_remote"] = (self._state["photos"].get(booking["model"]) or {}).get("url")
             if booking["photo"] is None:
                 booking["photo_status"] = "disabled" if not self._opt(CONF_PHOTOS, True) else "not_found"
             elif booking["photo"].startswith("https://"):

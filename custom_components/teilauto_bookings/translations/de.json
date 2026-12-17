@@ -85,6 +85,16 @@
     "clear_cache": {
       "name": "Zwischenspeicher leeren",
       "description": "Löscht gemerkte Fahrzeugfotos, Stationskoordinaten und Ortssuchen und lädt alles neu."
+    },
+    "test_photo": {
+      "name": "Foto testen",
+      "description": "Prüft Schritt für Schritt, ob zu einem Fahrzeugmodell ein Foto gefunden und geladen werden kann.",
+      "fields": {
+        "model": {
+          "name": "Modell",
+          "description": "Fahrzeugmodell, z. B. Renault Megane Grandtour"
+        }
+      }
     }
   }
 }

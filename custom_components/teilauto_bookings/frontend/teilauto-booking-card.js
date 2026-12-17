@@ -11,7 +11,7 @@
  *   maps_provider: google                     # google | apple | osm
  *   tracker: device_tracker.…                 # optional, sonst automatisch gefunden
  */
-const CARD_VERSION = "0.3.2";
+const CARD_VERSION = "0.3.3";
 const DEFAULTS = { show_map: true, map_zoom: 15, show_upcoming: true, hide_when_empty: false, maps_button: true, maps_provider: "google" };
 
 const STRINGS = {
