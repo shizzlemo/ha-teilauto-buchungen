@@ -3,6 +3,13 @@
 Alle wichtigen Änderungen an diesem Projekt. Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 Zu jeder Version in `manifest.json` gehört ein Abschnitt `## [x.y.z] - Datum`; daraus entstehen die Release-Notes auf GitHub und in HACS.
 
+## [0.3.4] - 2026-12-17
+### Behoben
+- Fahrzeugfotos: Wikimedia hat die Adresse der Vorschaubilder von `upload.wikimedia.org` auf `thumb.wikimedia.org` umgestellt. Bilder von der neuen Adresse wurden bisher abgelehnt, deshalb fehlten viele Fotos. Beide Adressen (und andere Wikimedia-Server) werden jetzt akzeptiert.
+### Geändert
+- README: Buttons „Dieses Repository in HACS öffnen“ und „Integration einrichten“ (My Home Assistant) sowie Release-Badge.
+- „Foto testen“ zeigt pro Wikipedia-Treffer den Host der Bildadresse statt nur „Bild vorhanden“.
+
 ## [0.3.3] - 2026-12-17
 ### Neu
 - Dienst `teilauto_bookings.test_photo` („Foto testen“): prüft für ein Fahrzeugmodell Schritt für Schritt Wikipedia, Commons und den Bilddownload und zeigt die lokal gespeicherten Fotodateien. Zur gezielten Fehlersuche, wenn kein Foto erscheint.

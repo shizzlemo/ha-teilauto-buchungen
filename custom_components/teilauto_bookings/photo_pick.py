@@ -5,7 +5,16 @@ import unicodedata
 from typing import Any
 from urllib.parse import urlparse
 
-ALLOWED_HOST = "upload.wikimedia.org"
+ALLOWED_HOST = "upload.wikimedia.org"  # alte Adresse; Wikimedia stellt auf thumb.wikimedia.org um
+
+
+def is_allowed_image_url(url: str | None) -> bool:
+    """Nur https-Bilder von Wikimedia-Servern (upload./thumb.wikimedia.org) sind erlaubt."""
+    if not url:
+        return False
+    parsed = urlparse(url)
+    host = parsed.hostname or ""
+    return parsed.scheme == "https" and (host == "wikimedia.org" or host.endswith(".wikimedia.org"))
 _EXCLUDE = (
     "interior", "innenraum", "cockpit", "engine", "motor", "wheel", "felge", "dashboard",
     "detail", "logo", "badge", "emblem", "seat", "sitz", "kofferraum", "trunk", "headlight", "scheinwerfer",
@@ -31,8 +40,7 @@ def pick_commons_image(pages: list[dict[str, Any]], model: str) -> str | None:
         title = fold(str(page.get("title", "")))
         if info.get("mime") != "image/jpeg" or not url:
             continue
-        parsed = urlparse(url)
-        if parsed.scheme != "https" or parsed.hostname != ALLOWED_HOST:
+        if not is_allowed_image_url(url):
             continue
         if any(x in title for x in _EXCLUDE):
             continue

@@ -1,5 +1,11 @@
 # teilAuto Buchungen für Home Assistant
 
+[![Release](https://img.shields.io/github/v/release/shizzlemo/ha-teilauto-buchungen)](https://github.com/shizzlemo/ha-teilauto-buchungen/releases)
+[![HACS Custom](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz)
+
+[![Dieses Repository in HACS öffnen.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=shizzlemo&repository=ha-teilauto-buchungen&category=integration)
+[![Integration in Home Assistant einrichten.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=teilauto_bookings)
+
 Zeigt deine [teilAuto](https://teilauto.net)-Buchungen (teilAuto & cityflitzer Mitteldeutschland) in Home Assistant an: **Buchungsdatum, Fahrzeugfoto und Standort auf der Karte**.
 
 Die Integration liest die Bestätigungsmails von `info@teilauto.net` (Buchung, Änderung, Storno) und führt daraus die Liste deiner kommenden Buchungen. Ein Zugang zum Kundenportal ist nicht nötig. Inoffizielles Projekt, nicht mit teilAuto verbunden.
@@ -18,9 +24,14 @@ Die genauen Entitäts-IDs können bei dir abweichen.
 
 ## Installation
 
-**HACS:** HACS → drei Punkte → *Benutzerdefinierte Repositories* → URL dieses Repositories, Kategorie *Integration* → installieren → Home Assistant neu starten.
+**Mit einem Klick (HACS):**
 
-**Manuell:** Ordner `custom_components/teilauto_bookings` nach `<config>/custom_components/` kopieren und neu starten.
+1. [![Dieses Repository in HACS öffnen.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=shizzlemo&repository=ha-teilauto-buchungen&category=integration) öffnet dieses Repository in deinem Home Assistant. Beim ersten Mal fragt My Home Assistant nach der Adresse deiner Installation. HACS bietet dann an, das Repository hinzuzufügen. Anschließend herunterladen und Home Assistant neu starten.
+2. [![Integration in Home Assistant einrichten.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=teilauto_bookings) startet nach dem Neustart die Einrichtung.
+
+**Von Hand in HACS:** HACS → drei Punkte → *Benutzerdefinierte Repositories* → `https://github.com/shizzlemo/ha-teilauto-buchungen`, Kategorie *Integration* → herunterladen → neu starten.
+
+**Ohne HACS:** Ordner `custom_components/teilauto_bookings` nach `<config>/custom_components/` kopieren und neu starten.
 
 Danach: *Einstellungen → Geräte & Dienste → Integration hinzufügen → teilAuto Buchungen*.
 
@@ -119,7 +130,7 @@ Der Button „Route“ öffnet einen Link der Form `https://www.google.com/maps/
 
 ## Versionen und Releases
 
-Jede Version steht in `manifest.json` und hat einen Abschnitt in `CHANGELOG.md`. Sobald eine neue Version nach `main` hochgeladen wird, legt der Workflow `.github/workflows/release.yml` automatisch ein GitHub-Release `vX.Y.Z` mit den Changelog-Notizen an. HACS zeigt dadurch „Version 0.3.2 installiert, 0.3.3 verfügbar“ samt Release-Notes statt Commit-Hashs. Falls ein Release einmal fehlt: *Actions → Release → Run workflow*.
+Jede Version steht in `manifest.json` und hat einen Abschnitt in `CHANGELOG.md`. Sobald eine neue Version nach `main` hochgeladen wird, legt der Workflow `.github/workflows/release.yml` automatisch ein GitHub-Release `vX.Y.Z` mit den Changelog-Notizen an. HACS zeigt dadurch „Version 0.3.2 installiert, 0.3.3 verfügbar“ samt Release-Notes statt Commit-Hashs. Falls ein Release einmal fehlt: *Actions → Release → Run workflow*. Hinweis: Beim Hochladen per Drag-and-drop wird der versteckte Ordner `.github` von manchen Browsern übersprungen; dann die Datei `release.yml` in GitHub über *Add file → Create new file* mit dem Namen `.github/workflows/release.yml` anlegen.
 
 ## Entwicklung
 

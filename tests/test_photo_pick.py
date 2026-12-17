@@ -39,3 +39,14 @@ def test_brand_abbreviation_tolerated_and_no_match():
     assert pp.pick_commons_image(pages, "VW Caddy Maxi") is not None
     assert pp.pick_commons_image([page("Fiat Ducato.jpg", 1)], "VW Caddy Maxi") is None
     assert pp.pick_commons_image([], "Opel Combo") is None
+
+
+def test_new_and_old_wikimedia_hosts_allowed_others_rejected():
+    assert pp.is_allowed_image_url("https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/x.jpg/960px-x.jpg")
+    assert pp.is_allowed_image_url("https://upload.wikimedia.org/wikipedia/commons/a/ab/x.jpg")
+    assert not pp.is_allowed_image_url("http://thumb.wikimedia.org/x.jpg")
+    assert not pp.is_allowed_image_url("https://evil.example.com/x.jpg")
+    assert not pp.is_allowed_image_url("https://thumb.wikimedia.org.evil.com/x.jpg")
+    assert not pp.is_allowed_image_url(None)
+    pages = [page("Renault Megane Grandtour.jpg", 1, url="https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/x.jpg/960px-x.jpg")]
+    assert pp.pick_commons_image(pages, "Renault Megane Grandtour").startswith("https://thumb.wikimedia.org/")

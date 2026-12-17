@@ -7,18 +7,16 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from urllib.parse import urlparse
 
 import aiohttp
 
 from .booking_parser import geocode_queries
 from .const import USER_AGENT
-from .photo_pick import pick_commons_image
+from .photo_pick import is_allowed_image_url, pick_commons_image
 
 _LOGGER = logging.getLogger(__name__)
 _TIMEOUT = aiohttp.ClientTimeout(total=15)
 _HEADERS = {"User-Agent": USER_AGENT}
-_ALLOWED_IMAGE_HOST = "upload.wikimedia.org"
 
 
 def _terms(model: str) -> list[str]:
@@ -27,6 +25,13 @@ def _terms(model: str) -> list[str]:
     if len(words) > 2:
         terms.append(" ".join(words[:2]))
     return terms
+
+
+def urlparse_host(url: str | None) -> str | None:
+    """Hostname einer URL (für die Diagnose); None, wenn kein Bild vorhanden ist."""
+    from urllib.parse import urlparse
+
+    return urlparse(url).hostname if url else None
 
 
 def _wiki_params(term: str) -> dict[str, str]:
@@ -75,10 +80,8 @@ async def _wiki_thumbnail(session: aiohttp.ClientSession, lang: str, term: str) 
     pages = (data.get("query") or {}).get("pages") or []
     for page in sorted(pages, key=lambda p: p.get("index", 99)):
         url = (page.get("thumbnail") or {}).get("source")
-        if url:
-            parsed = urlparse(url)
-            if parsed.scheme == "https" and parsed.hostname == _ALLOWED_IMAGE_HOST:
-                return url
+        if is_allowed_image_url(url):
+            return url
     return None
 
 
@@ -227,12 +230,18 @@ async def diagnose_photo(session: aiohttp.ClientSession, model: str) -> dict:
             {
                 "quelle": f"wikipedia_{lang}",
                 "http": status,
-                "treffer": [{"titel": p.get("title"), "hat_bild": bool((p.get("thumbnail") or {}).get("source"))} for p in pages[:5]],
+                "treffer": [
+                    {
+                        "titel": p.get("title"),
+                        "bild_host": urlparse_host((p.get("thumbnail") or {}).get("source")),
+                    }
+                    for p in pages[:5]
+                ],
             }
         )
         for page in pages:
             url = (page.get("thumbnail") or {}).get("source")
-            if url and not picked and urlparse(url).hostname == _ALLOWED_IMAGE_HOST:
+            if not picked and is_allowed_image_url(url):
                 picked = url
     status, data = await get_json("https://commons.wikimedia.org/w/api.php", _commons_params(model))
     pages = sorted(((data or {}).get("query") or {}).get("pages") or [], key=lambda p: p.get("index", 99))
