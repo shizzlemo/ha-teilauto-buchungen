@@ -3,6 +3,19 @@
 Alle wichtigen Änderungen an diesem Projekt. Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 Zu jeder Version in `manifest.json` gehört ein Abschnitt `## [x.y.z] - Datum`; daraus entstehen die Release-Notes auf GitHub und in HACS.
 
+## [0.3.6] - 2026-12-18
+### Behoben
+- Kalenderabgleich: Ganztägige Termine werden jetzt berücksichtigt (bisher ignoriert). Datums- und Zeitangaben mit Leerzeichen statt „T“ werden ebenfalls erkannt.
+### Neu
+- Der Sensor „Termine ohne Buchung“ hat das Attribut `pruefung`: Es zeigt für jeden gelesenen Termin, warum er gemeldet oder nicht gemeldet wurde (gebucht, gleiche Stadt, Ort nicht aufgelöst, kein Ort …) und welche Buchungen berücksichtigt wurden.
+
+## [0.3.5] - 2026-12-18
+### Behoben
+- Falsche Fahrzeugfotos (z. B. Renault Kangoo statt Opel Combo): Wikipedia- und Commons-Treffer werden nur noch verwendet, wenn Marke und Modell im Artikel- bzw. Dateinamen stehen. „VW“ und „Volkswagen“ gelten als gleich.
+- Stationen mit Ortsnamen statt Hausnummer (z. B. „Medikum Kröllwitz (Grellstraße)“): Es wird zuerst nach dem Ortsnamen gesucht, Straße mit Hausnummer in Klammern bleibt die genaueste Angabe. Treffer in einer anderen Stadt werden verworfen.
+### Hinweis
+- Nach dem Update einmal „Zwischenspeicher leeren“ ausführen, damit Fotos und Standorte neu ermittelt werden.
+
 ## [0.3.4] - 2026-12-17
 ### Behoben
 - Fahrzeugfotos: Wikimedia hat die Adresse der Vorschaubilder von `upload.wikimedia.org` auf `thumb.wikimedia.org` umgestellt. Bilder von der neuen Adresse wurden bisher abgelehnt, deshalb fehlten viele Fotos. Beide Adressen (und andere Wikimedia-Server) werden jetzt akzeptiert.

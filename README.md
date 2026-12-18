@@ -92,11 +92,11 @@ Für das Wallpanel kannst du `hide_when_empty: true` setzen oder die Karte in ei
 
 In den Optionen kannst du einen oder mehrere **Kalender** auswählen. Die Integration prüft dann die Termine der nächsten Tage (Standard 365, einstellbar von 1 bis 365):
 
-1. Hat der Termin einen **Ort** und ist er nicht ganztägig?
+1. Hat der Termin einen **Ort**?
 2. Liegt der Ort in einer **anderen Stadt** als deine Heimatstadt (mindestens 3 km entfernt)?
 3. Gibt es **keine teilAuto-Buchung**, die den Termin samt Puffer (Standard 3 h davor und danach) berührt?
 
-Dann bekommst du **einmal pro Termin** eine Meldung: als Benachrichtigung in Home Assistant, optional zusätzlich über Benachrichtigungsdienste (Option „Benachrichtigungsdienste“, kommagetrennt, z. B. `notify.mobile_app_pixel_9`). Kommen mehrere Termine auf einmal hinzu, gibt es eine Sammel-Push statt vieler Einzelmeldungen. Wird danach eine Buchung angelegt, verschwindet die Meldung wieder. Damit weit im Voraus gebuchte Fahrten gefunden werden, wertet die Integration bei aktivem Kalenderabgleich automatisch Mails mindestens so weit zurück aus, wie der Prüfzeitraum reicht. Ganztägige Termine und Termine ohne Ort werden ignoriert.
+Dann bekommst du **einmal pro Termin** eine Meldung: als Benachrichtigung in Home Assistant, optional zusätzlich über Benachrichtigungsdienste (Option „Benachrichtigungsdienste“, kommagetrennt, z. B. `notify.mobile_app_pixel_9`). Kommen mehrere Termine auf einmal hinzu, gibt es eine Sammel-Push statt vieler Einzelmeldungen. Wird danach eine Buchung angelegt, verschwindet die Meldung wieder. Damit weit im Voraus gebuchte Fahrten gefunden werden, wertet die Integration bei aktivem Kalenderabgleich automatisch Mails mindestens so weit zurück aus, wie der Prüfzeitraum reicht. Ganztägige Termine werden mitgeprüft, Termine ohne Ort werden ignoriert. Warum ein Termin gemeldet wurde oder nicht, steht im Attribut `pruefung` des Sensors „Termine ohne Buchung“.
 
 Für eigene Automationen löst die Integration außerdem das Ereignis `teilauto_bookings_missing_booking` aus (Daten: `summary`, `start`, `end`, `location`, `city`, `calendar`). Die aktuelle Liste steht im Attribut `events` des Sensors „Termine ohne Buchung“.
 

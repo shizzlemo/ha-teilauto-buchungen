@@ -54,7 +54,7 @@ from .const import (
 )
 from .enrich import download_image, fetch_coordinates, fetch_photo, geocode_place, reverse_city
 from .imap_client import ImapAuthError, ImapConnectError, fetch_new_messages
-from .planning import covered, is_outside
+from .planning import covered, is_outside, parse_when
 
 _LOGGER = logging.getLogger(__name__)
 _EXTENSIONS = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif"}
@@ -66,20 +66,6 @@ type TeilautoConfigEntry = ConfigEntry[TeilautoCoordinator]
 def photo_dir(hass: HomeAssistant) -> Path:
     """Ordner mit den zwischengespeicherten Fahrzeugfotos."""
     return Path(hass.config.path(".storage", "teilauto_bookings", "photos"))
-
-
-def _to_datetime(value: Any) -> datetime | None:
-    """Wandelt Kalenderwerte um; ganztägige Termine (nur Datum) ergeben None."""
-    if isinstance(value, datetime):
-        result = value
-    elif isinstance(value, str) and "T" in value:
-        try:
-            result = datetime.fromisoformat(value)
-        except ValueError:
-            return None
-    else:
-        return None
-    return result if result.tzinfo else result.replace(tzinfo=dt_util.DEFAULT_TIME_ZONE)
 
 
 class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -276,19 +262,34 @@ class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._dirty = True
         return place
 
-    async def _check_calendar(self, bookings: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Findet Termine außerhalb der Heimatstadt, für die keine Buchung existiert."""
+    async def _check_calendar(self, bookings: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        """Findet Termine außerhalb der Heimatstadt, für die keine Buchung existiert.
+
+        Gibt (fehlende Buchungen, Prüfbericht) zurück. Der Bericht erklärt pro Termin die Entscheidung.
+        """
         assert self._state is not None
         calendars = list(self._opt(CONF_CALENDARS, []) or [])
         if not calendars:
-            return []
+            return [], {"status": "kein Kalender ausgewählt"}
         home_city = await self._home_city()
         if not home_city:
             _LOGGER.warning("Heimatstadt konnte nicht bestimmt werden, Kalenderabgleich pausiert (Option 'Heimatstadt' setzen)")
-            return []
+            return [], {"status": "Heimatstadt nicht bestimmbar (Option 'Heimatstadt' setzen)"}
         now = dt_util.now()
         days = int(self._opt(CONF_LOOKAHEAD_DAYS, DEFAULT_LOOKAHEAD_DAYS))
         buffer = timedelta(hours=float(self._opt(CONF_BUFFER_HOURS, DEFAULT_BUFFER_HOURS)))
+        report: dict[str, Any] = {
+            "heimatstadt": home_city,
+            "kalender": calendars,
+            "zeitraum_bis": (now + timedelta(days=days)).isoformat(),
+            "termine_gelesen": 0,
+            "ohne_ort": 0,
+            "ort_nicht_aufgeloest": 0,
+            "gleiche_stadt": 0,
+            "gebucht": 0,
+            "ohne_buchung": 0,
+            "details": [],
+        }
         try:
             response = await self.hass.services.async_call(
                 "calendar",
@@ -299,38 +300,72 @@ class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
         except (HomeAssistantError, vol.Invalid) as err:
             _LOGGER.warning("Kalendertermine konnten nicht gelesen werden: %s", err)
-            return []
+            report["fehler"] = str(err)
+            return [], report
 
         home_pos = (self.hass.config.latitude, self.hass.config.longitude)
         spans = [(b["start"], b["end"]) for b in bookings]
+        report["buchungen_beruecksichtigt"] = [f"{b['start']:%d.%m. %H:%M}–{b['end']:%d.%m. %H:%M} {b['vehicle']}" for b in bookings]
         lookups_left = [MAX_EVENT_GEOCODES_PER_POLL]
         missing: list[dict[str, Any]] = []
         seen: set[str] = set()
+        tz = dt_util.DEFAULT_TIME_ZONE
+
+        def note(ev_summary: str, start: datetime | None, location: str, city: str | None, result: str) -> None:
+            if len(report["details"]) < 25:
+                report["details"].append(
+                    {"termin": ev_summary, "beginn": start.isoformat() if start else None, "ort": location, "stadt": city, "ergebnis": result}
+                )
+
         for calendar_id, payload in (response or {}).items():
             for ev in (payload or {}).get("events", []):
-                start, end = _to_datetime(ev.get("start")), _to_datetime(ev.get("end"))
+                report["termine_gelesen"] += 1
+                summary = str(ev.get("summary") or "")
                 location = ", ".join(p.strip() for p in str(ev.get("location") or "").splitlines() if p.strip())
-                if not location or start is None:
-                    continue  # ohne Ort oder ganztägig: nicht auswertbar
-                end = end or start + timedelta(hours=1)
+                begin = parse_when(ev.get("start"), tz)
+                if begin is None:
+                    note(summary, None, location, None, "Beginn nicht lesbar")
+                    continue
+                start, all_day = begin
+                finish = parse_when(ev.get("end"), tz)
+                end = finish[0] if finish else start + (timedelta(days=1) if all_day else timedelta(hours=1))
+                if not location:
+                    report["ohne_ort"] += 1
+                    note(summary, start, "", None, "kein Ort angegeben")
+                    continue
                 if end < now:
                     continue
-                key = f"{ev.get('summary', '')}|{start.isoformat()}|{location}"
+                key = f"{summary}|{start.isoformat()}|{location}"
                 if key in seen:
                     continue
                 seen.add(key)
                 place = await self._event_place(location, lookups_left)
                 if not place:
+                    report["ort_nicht_aufgeloest"] += 1
+                    note(summary, start, location, None, "Ort nicht aufgelöst (wird erneut versucht)")
                     continue
                 outside = is_outside(home_city, home_pos, place.get("city"), (place.get("lat"), place.get("lon")), MIN_OUTSIDE_KM)
-                if not outside or covered(start, end, spans, buffer):
+                if outside is None:
+                    report["ort_nicht_aufgeloest"] += 1
+                    note(summary, start, location, place.get("city"), "Stadt des Ortes unbekannt")
                     continue
+                if not outside:
+                    report["gleiche_stadt"] += 1
+                    note(summary, start, location, place.get("city"), "gleiche Stadt wie Heimat")
+                    continue
+                if covered(start, end, spans, buffer):
+                    report["gebucht"] += 1
+                    note(summary, start, location, place.get("city"), "gebucht (Buchung im Zeitraum inkl. Puffer)")
+                    continue
+                report["ohne_buchung"] += 1
+                note(summary, start, location, place.get("city"), "ohne Buchung: Meldung")
                 missing.append(
                     {
                         "key": key,
-                        "summary": str(ev.get("summary") or ""),
+                        "summary": summary,
                         "start": start.isoformat(),
                         "end": end.isoformat(),
+                        "all_day": all_day,
                         "location": location,
                         "city": place.get("city"),
                         "calendar": calendar_id,
@@ -338,7 +373,8 @@ class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 )
         missing.sort(key=lambda m: m["start"])
         await self._notify(missing, now)
-        return [{k: v for k, v in m.items() if k != "key"} for m in missing]
+        _LOGGER.debug("Kalenderabgleich: %s", {k: v for k, v in report.items() if k != "details"})
+        return [{k: v for k, v in m.items() if k != "key"} for m in missing], report
 
     async def _notify(self, missing: list[dict[str, Any]], now: datetime) -> None:
         """Meldet jeden betroffenen Termin genau einmal; erledigte Meldungen werden entfernt."""
@@ -360,7 +396,7 @@ class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             notified[m["key"]] = m["end"]
             self._dirty = True
             start = datetime.fromisoformat(m["start"]).astimezone(dt_util.DEFAULT_TIME_ZONE)
-            when = f"{_WEEKDAYS[start.weekday()]}, {start:%d.%m. %H:%M}"
+            when = f"{_WEEKDAYS[start.weekday()]}, {start:%d.%m.}" + ("" if m.get("all_day") else f" {start:%H:%M}")
             place = m["city"] or m["location"]
             if de:
                 message = f"Für „{m['summary']}“ ({when}, {place}) gibt es noch keine teilAuto-Buchung."
@@ -489,10 +525,10 @@ class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 booking["latitude"], booking["longitude"] = coords
 
         try:
-            missing = await self._check_calendar(bookings)
+            missing, calendar_report = await self._check_calendar(bookings)
         except Exception:  # noqa: BLE001 - der Kalenderabgleich darf die Buchungsanzeige nie stören
             _LOGGER.exception("Kalenderabgleich fehlgeschlagen")
-            missing = []
+            missing, calendar_report = [], {"fehler": "Kalenderabgleich fehlgeschlagen, Details im Protokoll"}
 
         if self._dirty:
             await self._save()
@@ -502,7 +538,7 @@ class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             label = ev.get("kind") or f"rejected_{ev.get('reason', 'unknown')}"
             stats[label] = stats.get(label, 0) + 1
 
-        return {"bookings": bookings, "next": bookings[0] if bookings else None, "missing": missing, "stats": stats}
+        return {"bookings": bookings, "next": bookings[0] if bookings else None, "missing": missing, "calendar_report": calendar_report, "stats": stats}
 
     async def async_clear_caches(self) -> None:
         """Leert Foto- und Ortszwischenspeicher (Dienst 'clear_cache') und holt alles neu."""

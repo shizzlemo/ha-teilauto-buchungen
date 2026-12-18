@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import math
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta, tzinfo
+from typing import Any
 
 
 def normalize_city(name: str | None) -> str:
@@ -45,3 +46,25 @@ def covered(
     """Gibt es eine Buchung, die den Termin (inkl. Puffer für Hin- und Rückfahrt) berührt?"""
     low, high = start - buffer, end + buffer
     return any(b_start < high and b_end > low for b_start, b_end in bookings)
+
+
+def parse_when(value: Any, tz: tzinfo) -> tuple[datetime, bool] | None:
+    """Wandelt einen Kalenderwert in (Zeitpunkt, ganztägig) um.
+
+    Akzeptiert datetime/date-Objekte sowie Text mit 'T' oder Leerzeichen als Trenner.
+    Reine Datumswerte sind ganztägig und beginnen um 00:00 Uhr in der Zeitzone `tz`.
+    """
+    if isinstance(value, datetime):
+        return (value if value.tzinfo else value.replace(tzinfo=tz)), False
+    if isinstance(value, date):
+        return datetime.combine(value, time.min, tzinfo=tz), True
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    try:
+        if len(text) <= 10:
+            return datetime.combine(date.fromisoformat(text), time.min, tzinfo=tz), True
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return (parsed if parsed.tzinfo else parsed.replace(tzinfo=tz)), False

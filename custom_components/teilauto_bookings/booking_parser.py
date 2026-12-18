@@ -202,18 +202,43 @@ def replay(events: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return active
 
 
+def _city_of(location: str) -> str:
+    parts = [p.strip() for p in location.split(",") if p.strip()]
+    city = parts[-1] if len(parts) > 1 else ""
+    return "Halle (Saale)" if city.lower() == "halle" else city  # teilAuto-Gründungsstadt
+
+
+def location_city(location: str) -> str:
+    """Stadtname am Ende der Ortsangabe ('… , Kröllwitz, Halle' -> 'Halle (Saale)')."""
+    return _city_of(location)
+
+
 def geocode_queries(location: str) -> list[str]:
-    """Erzeugt Suchbegriffe für die Adresssuche, vom besten zum gröbsten."""
+    """Erzeugt Suchbegriffe für die Adresssuche, vom besten zum gröbsten.
+
+    teilAuto nennt Stationen teils mit Hausnummer ('Senffstr. 23'), teils mit einem
+    Ortsnamen und nur dem Straßennamen ('Medikum Kröllwitz (Grellstraße)'). Mit
+    Hausnummer ist die Adresse am genauesten, ohne Hausnummer der Ortsname.
+    """
     loc = location.strip()
     parts = [p.strip() for p in loc.split(",") if p.strip()]
+    city = _city_of(loc)
     paren = re.search(r"\(([^)]+)\)", loc)
-    street = paren.group(1) if paren else (parts[0] if parts else loc)
-    city = parts[-1] if len(parts) > 1 else ""
-    if city.lower() == "halle":  # teilAuto-Gründungsstadt: Halle (Saale)
-        city = "Halle (Saale)"
-    queries = []
-    if city:
-        queries.append(f"{street}, {city}")
+    first = parts[0] if parts else loc
+    name = re.sub(r"\s*\([^)]*\)", "", first).strip()
+
+    def join(*items: str) -> str:
+        return ", ".join(i for i in items if i)
+
+    queries: list[str] = []
+    if paren:
+        inside = paren.group(1).strip()
+        if re.search(r"\d", inside):  # Straße mit Hausnummer in Klammern
+            queries += [join(inside, city), join(name, city)]
+        else:  # nur Straße: der Ortsname ist genauer
+            queries += [join(name, city), join(name, inside, city), join(inside, city)]
+    else:
+        queries.append(join(first, city))
     queries.append(re.sub(r"\s*\([^)]*\)", "", loc))
     seen: set[str] = set()
     return [q for q in queries if q and not (q in seen or seen.add(q))]

@@ -42,3 +42,26 @@ def test_covered_with_buffer():
     assert not pl.covered(start, end, [], buf)
     # Buchung deckt den ganzen Tag ab
     assert pl.covered(start, end, [(datetime(2026, 12, 18, 0, 0), datetime(2026, 12, 18, 23, 0))], timedelta(0))
+
+
+def test_parse_when_variants():
+    from datetime import date, timezone
+
+    tz = timezone(timedelta(hours=1))
+    assert pl.parse_when("2026-12-19T10:00:00+01:00", tz) == (datetime(2026, 12, 19, 10, 0, tzinfo=tz), False)
+    assert pl.parse_when("2026-12-19 10:00:00", tz) == (datetime(2026, 12, 19, 10, 0, tzinfo=tz), False)  # Leerzeichen statt T
+    assert pl.parse_when("2026-12-19", tz) == (datetime(2026, 12, 19, 0, 0, tzinfo=tz), True)  # ganztägig
+    assert pl.parse_when(date(2026, 12, 19), tz)[1] is True
+    assert pl.parse_when(datetime(2026, 12, 19, 8, 0), tz)[0].tzinfo == tz
+    assert pl.parse_when("", tz) is None and pl.parse_when("kein Datum", tz) is None and pl.parse_when(None, tz) is None
+
+
+def test_all_day_event_over_weekend_is_covered_by_weekend_booking():
+    from datetime import timezone
+
+    tz = timezone(timedelta(hours=1))
+    start, _ = pl.parse_when("2026-12-19", tz)
+    end, _ = pl.parse_when("2026-12-21", tz)  # Sa+So, Ende exklusiv
+    booking = (datetime(2026, 12, 19, 8, 0, tzinfo=tz), datetime(2026, 12, 21, 8, 0, tzinfo=tz))
+    assert pl.covered(start, end, [booking], timedelta(hours=3))
+    assert not pl.covered(start, end, [], timedelta(hours=3))

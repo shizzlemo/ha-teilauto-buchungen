@@ -50,3 +50,27 @@ def test_new_and_old_wikimedia_hosts_allowed_others_rejected():
     assert not pp.is_allowed_image_url(None)
     pages = [page("Renault Megane Grandtour.jpg", 1, url="https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/x.jpg/960px-x.jpg")]
     assert pp.pick_commons_image(pages, "Renault Megane Grandtour").startswith("https://thumb.wikimedia.org/")
+
+
+def wpage(title, index, thumb="https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/x.jpg/960px-x.jpg"):
+    return {"title": title, "index": index, "thumbnail": {"source": thumb}}
+
+
+def test_wikipedia_pick_requires_matching_title():
+    # Der Fehlerfall aus der Praxis: oberster Treffer ist ein Renault, gesucht wird der Opel Combo.
+    pages = [wpage("Renault Kangoo", 1), wpage("Opel Combo E", 2, "https://thumb.wikimedia.org/c.jpg")]
+    assert pp.pick_wikipedia_image(pages, "Opel Combo") == "https://thumb.wikimedia.org/c.jpg"
+    assert pp.pick_wikipedia_image([wpage("Renault Kangoo", 1), wpage("Fiat Doblò", 2)], "Opel Combo") is None
+
+
+def test_wikipedia_pick_variants():
+    assert pp.pick_wikipedia_image([wpage("Renault Mégane IV", 1)], "Renault Megane Grandtour")
+    assert pp.pick_wikipedia_image([wpage("VW Caddy", 1)], "VW Caddy Maxi")
+    assert pp.pick_wikipedia_image([wpage("Škoda Superb III", 1)], "Skoda Superb Kombi")
+    assert pp.pick_wikipedia_image([wpage("Peugeot 2008", 1)], "Peugeot 208") is None
+    assert pp.pick_wikipedia_image([wpage("Renault Zoe", 1, "https://evil.example.com/x.jpg")], "Renault Zoe") is None
+
+
+def test_title_matches_alias():
+    assert pp.title_matches("Volkswagen Caddy Maxi", "VW Caddy Maxi")
+    assert not pp.title_matches("Opel Corsa", "Opel Combo")

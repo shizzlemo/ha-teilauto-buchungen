@@ -143,3 +143,12 @@ def test_changelog_has_entry_for_current_version():
     assert re.search(rf"^## \[{re.escape(version)}\] - \d{{4}}-\d{{2}}-\d{{2}}$", changelog, re.M)
     section = re.search(rf"^## \[{re.escape(version)}\].*?(?=^## \[|\Z)", changelog, re.M | re.S).group(0)
     assert len(section.strip().splitlines()) > 2  # nicht leer
+
+
+def test_geocode_queries_place_name_without_house_number():
+    q = bp.geocode_queries("Medikum Kröllwitz (Grellstraße), Kröllwitz, Halle")
+    assert q[0] == "Medikum Kröllwitz, Halle (Saale)"
+    assert "Grellstraße, Halle (Saale)" in q
+    assert q.index("Medikum Kröllwitz, Halle (Saale)") < q.index("Grellstraße, Halle (Saale)")
+    assert bp.location_city("Medikum Kröllwitz (Grellstraße), Kröllwitz, Halle") == "Halle (Saale)"
+    assert bp.location_city("Nur ein Ort") == ""

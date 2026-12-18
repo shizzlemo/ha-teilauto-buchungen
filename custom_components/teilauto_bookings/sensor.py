@@ -101,4 +101,5 @@ class MissingEventsSensor(TeilautoEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        return {"events": (self.coordinator.data or {}).get("missing", [])}
+        data = self.coordinator.data or {}
+        return {"events": data.get("missing", []), "pruefung": data.get("calendar_report", {})}

@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 
 import aiohttp
 
-from .booking_parser import geocode_queries
+from .booking_parser import geocode_queries, location_city
 from .const import USER_AGENT
-from .photo_pick import is_allowed_image_url, pick_commons_image
+from .photo_pick import pick_commons_image, pick_wikipedia_image, title_matches
 
 _LOGGER = logging.getLogger(__name__)
 _TIMEOUT = aiohttp.ClientTimeout(total=15)
@@ -64,7 +65,7 @@ def _commons_params(term: str) -> dict[str, str]:
     }
 
 
-async def _wiki_thumbnail(session: aiohttp.ClientSession, lang: str, term: str) -> str | None:
+async def _wiki_thumbnail(session: aiohttp.ClientSession, lang: str, term: str, model: str) -> str | None:
     params = _wiki_params(term)
     try:
         async with session.get(
@@ -77,12 +78,8 @@ async def _wiki_thumbnail(session: aiohttp.ClientSession, lang: str, term: str) 
     except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as err:
         _LOGGER.warning("Wikipedia-Abfrage für %r (%s) fehlgeschlagen: %s", term, lang, err)
         return None
-    pages = (data.get("query") or {}).get("pages") or []
-    for page in sorted(pages, key=lambda p: p.get("index", 99)):
-        url = (page.get("thumbnail") or {}).get("source")
-        if is_allowed_image_url(url):
-            return url
-    return None
+    # Nur Artikel, deren Titel zum Modell passt (sonst käme z. B. ein Renault Kangoo für den Opel Combo).
+    return pick_wikipedia_image((data.get("query") or {}).get("pages") or [], model)
 
 
 async def _commons_thumbnail(session: aiohttp.ClientSession, term: str, model: str) -> str | None:
@@ -106,7 +103,7 @@ async def fetch_photo(session: aiohttp.ClientSession, model: str) -> str | None:
     """Sucht ein Modellfoto (Wikipedia, dann Commons); nur upload.wikimedia.org wird akzeptiert."""
     for lang in ("de", "en"):
         for term in _terms(model):
-            url = await _wiki_thumbnail(session, lang, term)
+            url = await _wiki_thumbnail(session, lang, term, model)
             if url:
                 _LOGGER.debug("Foto für %r aus Wikipedia (%s)", model, lang)
                 return url
@@ -119,11 +116,15 @@ async def fetch_photo(session: aiohttp.ClientSession, model: str) -> str | None:
 
 
 async def fetch_coordinates(session: aiohttp.ClientSession, location: str) -> tuple[float, float] | None:
-    """Wandelt eine Stationsadresse über Nominatim (OpenStreetMap) in Koordinaten um."""
+    """Wandelt eine Stationsadresse über Nominatim (OpenStreetMap) in Koordinaten um.
+
+    Treffer, deren Anschrift nicht die angegebene Stadt enthält, werden verworfen.
+    """
+    hint = re.sub(r"\(.*?\)", "", location_city(location)).strip().lower()
     for index, query in enumerate(geocode_queries(location)):
         if index:
             await asyncio.sleep(1.1)  # Nominatim: höchstens 1 Anfrage pro Sekunde
-        params = {"q": query, "format": "jsonv2", "limit": "1", "countrycodes": "de"}
+        params = {"q": query, "format": "jsonv2", "limit": "3", "countrycodes": "de"}
         try:
             async with session.get(
                 "https://nominatim.openstreetmap.org/search", params=params, headers=_HEADERS, timeout=_TIMEOUT
@@ -134,9 +135,11 @@ async def fetch_coordinates(session: aiohttp.ClientSession, location: str) -> tu
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as err:
             _LOGGER.debug("Nominatim-Abfrage fehlgeschlagen: %s", err)
             continue
-        if data:
+        for item in data or []:
+            if hint and hint not in str(item.get("display_name", "")).lower():
+                continue  # Treffer in einer anderen Stadt
             try:
-                return float(data[0]["lat"]), float(data[0]["lon"])
+                return float(item["lat"]), float(item["lon"])
             except (KeyError, TypeError, ValueError):
                 continue
     return None
@@ -234,15 +237,13 @@ async def diagnose_photo(session: aiohttp.ClientSession, model: str) -> dict:
                     {
                         "titel": p.get("title"),
                         "bild_host": urlparse_host((p.get("thumbnail") or {}).get("source")),
+                        "titel_passt": title_matches(str(p.get("title", "")), model),
                     }
                     for p in pages[:5]
                 ],
             }
         )
-        for page in pages:
-            url = (page.get("thumbnail") or {}).get("source")
-            if not picked and is_allowed_image_url(url):
-                picked = url
+        picked = picked or pick_wikipedia_image(pages, model)
     status, data = await get_json("https://commons.wikimedia.org/w/api.php", _commons_params(model))
     pages = sorted(((data or {}).get("query") or {}).get("pages") or [], key=lambda p: p.get("index", 99))
     commons = pick_commons_image(pages, model)
