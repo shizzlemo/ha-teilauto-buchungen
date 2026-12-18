@@ -108,6 +108,7 @@ class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "geo_events": stored.get("geo_events", {}),
             "home": stored.get("home"),
             "notified": stored.get("notified", {}),
+            "pushed": stored.get("pushed", {}),
         }
 
     async def _save(self) -> None:
@@ -123,6 +124,7 @@ class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "geo_events": st["geo_events"],
                 "home": st["home"],
                 "notified": st["notified"],
+                "pushed": st["pushed"],
                 "parser_version": PARSER_VERSION,
             }
         )
@@ -376,25 +378,33 @@ class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         _LOGGER.debug("Kalenderabgleich: %s", {k: v for k, v in report.items() if k != "details"})
         return [{k: v for k, v in m.items() if k != "key"} for m in missing], report
 
+    def _notify_services(self) -> list[str]:
+        """Gewählte Benachrichtigungsdienste (Liste aus dem Dropdown oder alter kommagetrennter Text)."""
+        raw = self._opt(CONF_NOTIFY_SERVICES, [])
+        if isinstance(raw, str):
+            raw = raw.replace("\n", ",").split(",")
+        return [str(s).strip().removeprefix("notify.") for s in raw or [] if str(s).strip()]
+
     async def _notify(self, missing: list[dict[str, Any]], now: datetime) -> None:
-        """Meldet jeden betroffenen Termin genau einmal; erledigte Meldungen werden entfernt."""
+        """Meldet jeden betroffenen Termin in Home Assistant einmal; Push pro Gerät, bis er dort angekommen ist."""
         assert self._state is not None
         notified: dict[str, str] = self._state["notified"]
+        pushed: dict[str, list[str]] = self._state.setdefault("pushed", {})
         current = {m["key"] for m in missing}
         for key in list(notified):
             if key not in current:  # inzwischen gebucht, gelöscht oder vorbei
                 persistent_notification.async_dismiss(self.hass, f"{DOMAIN}_{hashlib.sha1(key.encode()).hexdigest()[:12]}")
                 del notified[key]
                 self._dirty = True
+        for key in list(pushed):
+            if key not in current:
+                del pushed[key]
+                self._dirty = True
         de = self._german()
-        services = [s.strip().removeprefix("notify.") for s in str(self._opt(CONF_NOTIFY_SERVICES, "")).replace("\n", ",").split(",") if s.strip()]
+        services = self._notify_services()
         title = "teilAuto: Termin ohne Buchung" if de else "teilAuto: appointment without booking"
-        fresh: list[tuple[dict[str, Any], str, str]] = []
+        texts: dict[str, tuple[str, str]] = {}
         for m in missing:
-            if m["key"] in notified:
-                continue
-            notified[m["key"]] = m["end"]
-            self._dirty = True
             start = datetime.fromisoformat(m["start"]).astimezone(dt_util.DEFAULT_TIME_ZONE)
             when = f"{_WEEKDAYS[start.weekday()]}, {start:%d.%m.}" + ("" if m.get("all_day") else f" {start:%H:%M}")
             place = m["city"] or m["location"]
@@ -402,25 +412,35 @@ class TeilautoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 message = f"Für „{m['summary']}“ ({when}, {place}) gibt es noch keine teilAuto-Buchung."
             else:
                 message = f"There is no teilAuto booking yet for “{m['summary']}” ({when}, {place})."
+            texts[m["key"]] = (when, message)
+            if m["key"] in notified:
+                continue
+            notified[m["key"]] = m["end"]
+            self._dirty = True
             persistent_notification.async_create(
                 self.hass, message, title=title, notification_id=f"{DOMAIN}_{hashlib.sha1(m['key'].encode()).hexdigest()[:12]}"
             )
             self.hass.bus.async_fire(EVENT_MISSING, {k: v for k, v in m.items() if k != "key"})
-            fresh.append((m, when, message))
-        if not fresh or not services:
-            return
-        if len(fresh) == 1:
-            push = fresh[0][2]
-        else:  # Sammelmeldung, damit nicht z. B. 20 Pushes auf einmal kommen
-            lines = [f"{when} {m['summary']} ({m['city'] or m['location']})" for m, when, _ in fresh[:6]]
-            more = len(fresh) - len(lines)
-            head = f"{len(fresh)} Termine ohne teilAuto-Buchung:" if de else f"{len(fresh)} appointments without teilAuto booking:"
-            push = head + "\n" + "\n".join(lines) + (f"\n+{more}" if more > 0 else "")
+        # Push: pro Dienst alle Termine, die dort noch nicht angekommen sind (auch nach späterem Hinzufügen des Geräts)
         for service in services:
+            todo = [m for m in missing if service not in pushed.get(m["key"], [])]
+            if not todo:
+                continue
+            if len(todo) == 1:
+                push = texts[todo[0]["key"]][1]
+            else:  # Sammelmeldung, damit nicht z. B. 20 Pushes auf einmal kommen
+                lines = [f"{texts[m['key']][0]} {m['summary']} ({m['city'] or m['location']})" for m in todo[:6]]
+                more = len(todo) - len(lines)
+                head = f"{len(todo)} Termine ohne teilAuto-Buchung:" if de else f"{len(todo)} appointments without teilAuto booking:"
+                push = head + "\n" + "\n".join(lines) + (f"\n+{more}" if more > 0 else "")
             try:
-                await self.hass.services.async_call("notify", service, {"title": title, "message": push}, blocking=False)
+                await self.hass.services.async_call("notify", service, {"title": title, "message": push}, blocking=True)
             except HomeAssistantError as err:
                 _LOGGER.warning("Benachrichtigung über notify.%s fehlgeschlagen: %s", service, err)
+                continue
+            for m in todo:
+                pushed.setdefault(m["key"], []).append(service)
+            self._dirty = True
 
     # --------------------------------------------------------------- Aktualisierung
     async def _async_update_data(self) -> dict[str, Any]:

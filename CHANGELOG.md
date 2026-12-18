@@ -3,6 +3,12 @@
 Alle wichtigen Änderungen an diesem Projekt. Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 Zu jeder Version in `manifest.json` gehört ein Abschnitt `## [x.y.z] - Datum`; daraus entstehen die Release-Notes auf GitHub und in HACS.
 
+## [0.3.7] - 2026-12-18
+### Neu
+- Benachrichtigungsdienste werden jetzt aus einer Dropdown-Liste gewählt (alle vorhandenen `notify.*`-Dienste, Handys der Companion-App zuerst, Mehrfachauswahl). Bisher gespeicherte, kommagetrennte Werte werden übernommen.
+### Behoben
+- Push-Benachrichtigungen: Ein Termin galt nach der ersten Meldung in Home Assistant als erledigt, auch wenn der Push nicht ankam (z. B. falscher Dienstname oder Gerät erst später hinzugefügt). Jetzt wird pro Dienst gemerkt, was angekommen ist, und Fehlendes beim nächsten Abgleich nachgesendet.
+
 ## [0.3.6] - 2026-12-18
 ### Behoben
 - Kalenderabgleich: Ganztägige Termine werden jetzt berücksichtigt (bisher ignoriert). Datums- und Zeitangaben mit Leerzeichen statt „T“ werden ebenfalls erkannt.

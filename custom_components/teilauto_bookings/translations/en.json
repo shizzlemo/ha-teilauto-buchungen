@@ -52,7 +52,7 @@
           "strict_auth": "May fail when mails are forwarded by some providers; disable it then.",
           "calendars": "Appointments located outside your home city without a teilAuto booking trigger a notification. Empty = check off. Appointment locations are sent to OpenStreetMap (Nominatim) to resolve them.",
           "buffer_hours": "A booking counts if it touches the appointment including this buffer before and after.",
-          "notify_services": "In addition to the Home Assistant notification. Comma-separated, e.g. notify.mobile_app_pixel_9",
+          "notify_services": "In addition to the Home Assistant notification. Pick one or more devices from the list (phones with the Companion app).",
           "home_city": "Only needed if the automatic lookup from the Home Assistant location is wrong or you do not want to send coordinates."
         }
       }

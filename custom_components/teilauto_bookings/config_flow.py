@@ -40,6 +40,19 @@ _PASSWORD = selector.TextSelector(selector.TextSelectorConfig(type=selector.Text
 _MULTILINE = selector.TextSelector(selector.TextSelectorConfig(multiline=True))
 
 
+def _notify_options(hass: Any, current: list[str]) -> list[selector.SelectOptionDict]:
+    """Alle vorhandenen Benachrichtigungsdienste als Auswahlliste (Handys zuerst)."""
+    skip = {"send_message", "persistent_notification", "notify"}
+    names = set(hass.services.async_services().get("notify", {})) - skip
+    names |= {c for c in current if c}  # bereits gespeicherte Werte nicht verlieren
+    def label(name: str) -> str:
+        if name.startswith("mobile_app_"):
+            return f"📱 {name.removeprefix('mobile_app_').replace('_', ' ').title()} ({name})"
+        return name
+    ordered = sorted(names, key=lambda n: (not n.startswith("mobile_app_"), n))
+    return [selector.SelectOptionDict(value=n, label=label(n)) for n in ordered]
+
+
 class TeilautoConfigFlow(ConfigFlow, domain=DOMAIN):
     """Einrichtungsdialog."""
 
@@ -114,6 +127,10 @@ class TeilautoOptionsFlow(OptionsFlow):
         if user_input is not None:
             return self.async_create_entry(data=user_input)
         o = self.config_entry.options
+        raw = o.get(CONF_NOTIFY_SERVICES, [])
+        if isinstance(raw, str):  # alte Version: kommagetrennter Text
+            raw = raw.replace("\n", ",").split(",")
+        current = [str(x).strip().removeprefix("notify.") for x in raw if str(x).strip()]
         schema = vol.Schema(
             {
                 vol.Required(CONF_SCAN_INTERVAL, default=o.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)): selector.NumberSelector(
@@ -136,7 +153,14 @@ class TeilautoOptionsFlow(OptionsFlow):
                 vol.Required(CONF_BUFFER_HOURS, default=o.get(CONF_BUFFER_HOURS, DEFAULT_BUFFER_HOURS)): selector.NumberSelector(
                     selector.NumberSelectorConfig(min=0, max=12, step=0.5, unit_of_measurement="h", mode=selector.NumberSelectorMode.BOX)
                 ),
-                vol.Optional(CONF_NOTIFY_SERVICES, default=o.get(CONF_NOTIFY_SERVICES, "")): str,
+                vol.Optional(CONF_NOTIFY_SERVICES, default=current): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=_notify_options(self.hass, current),
+                        multiple=True,
+                        custom_value=True,
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                    )
+                ),
                 vol.Optional(CONF_HOME_CITY, default=o.get(CONF_HOME_CITY, "")): str,
             }
         )
